@@ -1,0 +1,262 @@
+{
+  "benches": [
+    {
+      "id": "kitchen_table",
+      "name": "Кухонный стол",
+      "icon": "/icons/other/rzpv.png",
+      "itemId": "rzpv"
+    },
+    {
+      "id": "laboratory_table",
+      "name": "Лабораторный стол",
+      "icon": "/icons/other/gv96.png",
+      "itemId": "gv96"
+    },
+    {
+      "id": "workbench",
+      "name": "Верстак",
+      "icon": null,
+      "itemId": null
+    }
+  ],
+  "perks": [
+    {
+      "id": "ammunition",
+      "name": "Боеприпасы",
+      "description": "Изготавливайте на верстаке боеприпасы и заготовки, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "pyrotechnics",
+      "name": "Пиротехника",
+      "description": "Изготавливайте на верстаке взрывчатку и порохи, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "armorer",
+      "name": "Защитное снаряжение",
+      "description": "Изготавливайте на верстаке пластины, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "engineering",
+      "name": "Инженерия",
+      "description": "Изготавливайте на верстаке предметы и компоненты, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "cooking",
+      "name": "Кулинария",
+      "description": "Изготавливайте на кухонном столе ингредиенты и еду, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "brewing",
+      "name": "Самогоноварение",
+      "description": "Изготавливайте на кухонном столе сырье и алкоголь, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "medicine",
+      "name": "Медицина",
+      "description": "Изготавливайте на лабораторном столе медикаменты, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "materials",
+      "name": "Сырье и материалы",
+      "description": "Изготавливайте на верстаке и лабораторном столе сырье, чтобы улучшить навык",
+      "icon": null,
+      "itemId": null
+    }
+  ],
+  "features": [
+    {
+      "id": "calipers_kit",
+      "name": "Набор штангенциркулей",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "centrifuge",
+      "name": "Центрифуга",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "chemical_reactor",
+      "name": "Химический реактор",
+      "icon": "/icons/other/yj0k.png",
+      "itemId": "yj0k"
+    },
+    {
+      "id": "chromatographic_equipment",
+      "name": "Хроматографическое оборудование",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "cnc",
+      "name": "Станок с ЧПУ",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "electronics_kit",
+      "name": "Набор для работы с электроникой",
+      "icon": "/icons/other/gv16.png",
+      "itemId": "gv16"
+    },
+    {
+      "id": "fermentation_container",
+      "name": "Тара для брожения",
+      "icon": "/icons/other/v4gr.png",
+      "itemId": "v4gr"
+    },
+    {
+      "id": "flasks_kit",
+      "name": "Набор колб",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "gauze_filter",
+      "name": "Фильтр из марли",
+      "icon": "/icons/other/0qj9.png",
+      "itemId": "0qj9"
+    },
+    {
+      "id": "generator_energy_source_anomal",
+      "name": "Источник энергии для генератора (аномалии)",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "generator_energy_source_battery",
+      "name": "Источник энергии для генератора (батарея)",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "hoods",
+      "name": "Вытяжка",
+      "icon": "/icons/other/2l3l.png",
+      "itemId": "2l3l"
+    },
+    {
+      "id": "kitchen_items",
+      "name": "Кухонная утварь",
+      "icon": "/icons/other/n2n1.png",
+      "itemId": "n2n1"
+    },
+    {
+      "id": "kitchen_table",
+      "name": "Кухонный стол",
+      "icon": "/icons/other/rzpv.png",
+      "itemId": "rzpv"
+    },
+    {
+      "id": "laboratory_table",
+      "name": "Лабораторный стол",
+      "icon": "/icons/other/gv96.png",
+      "itemId": "gv96"
+    },
+    {
+      "id": "laminar_box",
+      "name": "Ламинарный бокс",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "laser_level",
+      "name": "Лазерный уровень",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "lathe",
+      "name": "Токарный станок",
+      "icon": "/icons/other/kv5y.png",
+      "itemId": "kv5y"
+    },
+    {
+      "id": "precise_powertools",
+      "name": "Точные электроинструменты",
+      "icon": "/icons/other/w6l2.png",
+      "itemId": "w6l2"
+    },
+    {
+      "id": "precise_tools",
+      "name": "Точные инструменты",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "rotary_evaporator",
+      "name": "Ротационный испаритель",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "scalpels_kit",
+      "name": "Набор скальпелей",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "screwdrivers",
+      "name": "Набор отвёрток",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "sterilization_system",
+      "name": "Система стерилизации",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "stove",
+      "name": "Кухонная плита",
+      "icon": "/icons/other/mvyy.png",
+      "itemId": "mvyy"
+    },
+    {
+      "id": "tool_trolley",
+      "name": "Тележка с инструментами",
+      "icon": "/icons/other/6z9p.png",
+      "itemId": "6z9p"
+    },
+    {
+      "id": "water_collector",
+      "name": "Водосборник",
+      "icon": "/icons/other/rzvv.png",
+      "itemId": "rzvv"
+    },
+    {
+      "id": "welding_equipment",
+      "name": "Сварочное оборудование",
+      "icon": "/icons/other/yjnk.png",
+      "itemId": "yjnk"
+    },
+    {
+      "id": "workbench",
+      "name": "Верстак",
+      "icon": null,
+      "itemId": null
+    },
+    {
+      "id": "wrenches_kit",
+      "name": "Набор гаечных ключей",
+      "icon": null,
+      "itemId": null
+    }
+  ]
+}

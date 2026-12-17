@@ -1,0 +1,20 @@
+{
+  "repo": "EXBO-Studio/stalzone-database",
+  "source": "EXBO-Studio/stalzone-database",
+  "realm": "ru",
+  "ref": "f8a4073d45d930cb605228c39acb684b314974dd",
+  "commit": "f8a4073d45d930cb605228c39acb684b314974dd",
+  "commitUrl": "https://github.com/EXBO-Studio/stalzone-database/commit/f8a4073d45d930cb605228c39acb684b314974dd",
+  "commitDate": "2026-12-16T08:24:08Z",
+  "generatedAt": "2026-12-17T09:44:14.977Z",
+  "counts": {
+    "items": 435,
+    "recipes": 373,
+    "icons": 435,
+    "benches": 3,
+    "perks": 8,
+    "features": 30,
+    "furniture": 53,
+    "nonCraftable": 98
+  }
+}

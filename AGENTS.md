@@ -92,4 +92,8 @@ Fallback на `grep`/`glob` допустим для строковых лите�
 - Все команды запуска и сборки записывать в README.
 
 ## Команды
-(Заполнить после создания проекта: dev, build, package.)
+- `npm run fetch-data` — собрать `data/` и `public/icons` из GitHub EXBO (зафиксированный commit; `--source <путь>`, `--ref <sha|ветка>`, `--latest`).
+- `npm run dev` — запуск приложения.
+- `npm run typecheck` — проверка типов.
+- `npm run build` — сборка.
+- `npm run build:win` — сборка установщика Windows.
