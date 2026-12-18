@@ -27,7 +27,7 @@ for (const recipe of recipes) {
 export interface SkillSection {
   id: string
   name: string
-  benchLabel: string
+  benchIds: string[]
   icon: string | undefined
   recipes: Recipe[]
 }
@@ -50,7 +50,6 @@ function recipeSkillId(recipe: Recipe): string | null {
 }
 
 const perkById = new Map(craftMeta.perks.map((perk) => [perk.id, perk]))
-const benchById = new Map(craftMeta.benches.map((bench) => [bench.id, bench]))
 
 // Представительные иконки предметов для 8 разделов крафта.
 const SKILL_ICONS: Record<string, string> = {
@@ -67,15 +66,11 @@ const SKILL_ICONS: Record<string, string> = {
 export const skills: SkillSection[] = SKILL_ORDER.map((id) => {
   const skillRecipes = recipes.filter((recipe) => recipeSkillId(recipe) === id)
   const benchIds = [...new Set(skillRecipes.map((recipe) => recipe.bench))]
-  const benchLabel =
-    benchIds.length > 1
-      ? 'Верстак и лабораторный стол'
-      : benchById.get(benchIds[0] || '')?.name || 'Верстак'
 
   return {
     id,
     name: perkById.get(id)?.name || id,
-    benchLabel,
+    benchIds,
     icon: iconById.get(SKILL_ICONS[id] || skillRecipes[0]?.output || ''),
     recipes: skillRecipes,
   }

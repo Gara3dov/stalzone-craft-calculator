@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useI18n } from '../i18n'
 
 interface ChipProps {
   children: ReactNode
@@ -7,6 +8,8 @@ interface ChipProps {
   active?: boolean
   size?: 'sm' | 'md' | 'lg'
   onClick?: () => void
+  favorite?: boolean
+  onToggleFavorite?: () => void
 }
 
 export function Chip({
@@ -16,10 +19,40 @@ export function Chip({
   active = false,
   size = 'md',
   onClick,
+  favorite = false,
+  onToggleFavorite,
 }: ChipProps): React.JSX.Element {
+  const { t } = useI18n()
   const classes = `chip chip-${size}${onClick ? ' chip-button' : ''}${active ? ' active' : ''}${
     className ? ` ${className}` : ''
   }`
+
+  const star = onToggleFavorite ? (
+    <button
+      type="button"
+      className={`chip-star${favorite ? ' active' : ''}`}
+      aria-label={favorite ? t.removeFavorite : t.addFavorite}
+      aria-pressed={favorite}
+      title={favorite ? t.removeFavorite : t.addFavorite}
+      onClick={(event) => {
+        event.stopPropagation()
+        onToggleFavorite()
+      }}
+    >
+      {favorite ? '★' : '☆'}
+    </button>
+  ) : null
+
+  if (onClick && onToggleFavorite) {
+    return (
+      <div className={`${classes} chip-with-star`} title={title}>
+        <button type="button" className="chip-main" onClick={onClick}>
+          {children}
+        </button>
+        {star}
+      </div>
+    )
+  }
 
   if (onClick) {
     return (
@@ -31,6 +64,7 @@ export function Chip({
   return (
     <div className={classes} title={title}>
       {children}
+      {star}
     </div>
   )
 }

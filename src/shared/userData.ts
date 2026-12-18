@@ -1,0 +1,207 @@
+import type { CalculatorState } from './craftCalculator'
+import type { Language } from './types'
+
+export const USER_DATA_VERSION = 1
+
+export type UserDataTheme = 'dark' | 'light'
+
+export interface UserDataCalculatorCard extends CalculatorState {
+  qty?: number
+}
+
+export interface UserDataSnapshot {
+  calculators: Record<string, UserDataCalculatorCard>
+  favorites: string[]
+  recent: string[]
+  theme: UserDataTheme
+  language: Language
+}
+
+export interface UserDataFile {
+  version: number
+  exportedAt: string
+  data: UserDataSnapshot
+}
+
+export type UserDataErrorCode =
+  | 'invalidJson'
+  | 'invalidFormat'
+  | 'missingVersion'
+  | 'unsupportedVersion'
+  | 'missingData'
+  | 'invalidCalculators'
+  | 'invalidFavorites'
+  | 'invalidRecent'
+  | 'invalidTheme'
+  | 'invalidLanguage'
+  | 'readFailed'
+  | 'writeFailed'
+
+export interface UserDataError {
+  code: UserDataErrorCode
+  receivedVersion?: string
+  expectedVersion?: number
+}
+
+export interface UserDataExportRequest {
+  data: UserDataSnapshot
+  defaultFileName: string
+  dialogTitle: string
+  filterName: string
+}
+
+export type UserDataExportResult =
+  | { status: 'saved' }
+  | { status: 'cancelled' }
+  | { status: 'error'; error: UserDataError }
+
+export interface UserDataImportRequest {
+  dialogTitle: string
+  filterName: string
+  confirmTitle: string
+  confirmMessage: string
+  confirmDetail: string
+  confirmButton: string
+  cancelButton: string
+}
+
+export type UserDataImportResult =
+  | { status: 'imported'; data: UserDataSnapshot }
+  | { status: 'cancelled' }
+  | { status: 'error'; error: UserDataError }
+
+export interface UserDataErrorDialogRequest {
+  title: string
+  message: string
+  buttonLabel: string
+}
+
+export interface UserDataApi {
+  exportData: (request: UserDataExportRequest) => Promise<UserDataExportResult>
+  importData: (request: UserDataImportRequest) => Promise<UserDataImportResult>
+  showError: (request: UserDataErrorDialogRequest) => Promise<void>
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonNegativeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
+}
+
+function isCalculatorCard(value: unknown): value is UserDataCalculatorCard {
+  if (!isPlainObject(value)) return false
+  if ('qty' in value && value.qty !== undefined && !isNonNegativeNumber(value.qty)) {
+    return false
+  }
+  if (!isPlainObject(value.rows)) return false
+  for (const row of Object.values(value.rows)) {
+    if (!isPlainObject(row)) return false
+    if ('have' in row && row.have !== undefined && !isNonNegativeNumber(row.have)) {
+      return false
+    }
+    if ('mode' in row && row.mode !== undefined && row.mode !== 'craft' && row.mode !== 'buy') {
+      return false
+    }
+  }
+  if (!isPlainObject(value.prices)) return false
+  for (const price of Object.values(value.prices)) {
+    if (!isNonNegativeNumber(price)) return false
+  }
+  return true
+}
+
+function isCalculators(value: unknown): value is Record<string, UserDataCalculatorCard> {
+  return isPlainObject(value) && Object.values(value).every(isCalculatorCard)
+}
+
+function describeReceivedVersion(value: unknown): string {
+  if (typeof value === 'string') return value.slice(0, 50)
+  try {
+    const json = JSON.stringify(value)
+    if (json !== undefined) return json.slice(0, 50)
+  } catch {
+    // Fall back to String below.
+  }
+  return String(value).slice(0, 50)
+}
+
+export function createUserDataFile(
+  data: UserDataSnapshot,
+  exportedAt = new Date().toISOString()
+): UserDataFile {
+  return {
+    version: USER_DATA_VERSION,
+    exportedAt,
+    data,
+  }
+}
+
+export type UserDataParseResult =
+  | { ok: true; data: UserDataSnapshot }
+  | { ok: false; error: UserDataError }
+
+export function parseUserDataFile(text: string): UserDataParseResult {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return { ok: false, error: { code: 'invalidJson' } }
+  }
+
+  if (!isPlainObject(parsed)) {
+    return { ok: false, error: { code: 'invalidFormat' } }
+  }
+
+  if (!('version' in parsed)) {
+    return { ok: false, error: { code: 'missingVersion' } }
+  }
+
+  if (parsed.version !== USER_DATA_VERSION) {
+    return {
+      ok: false,
+      error: {
+        code: 'unsupportedVersion',
+        receivedVersion: describeReceivedVersion(parsed.version),
+        expectedVersion: USER_DATA_VERSION,
+      },
+    }
+  }
+
+  if (!isPlainObject(parsed.data)) {
+    return { ok: false, error: { code: 'missingData' } }
+  }
+
+  const data = parsed.data
+  if (!isCalculators(data.calculators)) {
+    return { ok: false, error: { code: 'invalidCalculators' } }
+  }
+  if (!isStringArray(data.favorites)) {
+    return { ok: false, error: { code: 'invalidFavorites' } }
+  }
+  if (!isStringArray(data.recent)) {
+    return { ok: false, error: { code: 'invalidRecent' } }
+  }
+  if (data.theme !== 'dark' && data.theme !== 'light') {
+    return { ok: false, error: { code: 'invalidTheme' } }
+  }
+  if (data.language !== 'ru' && data.language !== 'en') {
+    return { ok: false, error: { code: 'invalidLanguage' } }
+  }
+
+  return {
+    ok: true,
+    data: {
+      calculators: data.calculators,
+      favorites: data.favorites,
+      recent: data.recent,
+      theme: data.theme,
+      language: data.language,
+    },
+  }
+}

@@ -1,5 +1,5 @@
-appId: com.stalzone.craft-calculator
-productName: stalzone-craft-calculator
+appId: com.stalzone.craftcalculator
+productName: STALZONE Craft Calculator
 directories:
   buildResources: build
 files:
@@ -11,13 +11,22 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+extraResources:
+  - from: build/icon.png
+    to: icon.png
 win:
+  icon: build/icon.png
   executableName: stalzone-craft-calculator
+  target:
+    - nsis
 nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
 mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
@@ -38,6 +47,4 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
-publish:
-  provider: generic
-  url: https://example.com/auto-updates
+publish: null

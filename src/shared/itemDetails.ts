@@ -1,4 +1,5 @@
-import type { Item } from './types'
+import type { Item, Language } from './types'
+import { getItemDescriptionSource } from './localization'
 
 export type ItemStatKey =
   | 'weight'
@@ -12,7 +13,6 @@ export type ItemStatKey =
 
 export interface ItemStat {
   key: ItemStatKey
-  label: string
   value: string
 }
 
@@ -21,17 +21,15 @@ export interface ItemDetails {
   stats: ItemStat[]
 }
 
-const LABELS: Record<string, { key: ItemStatKey; label: string }> = {
-  Вес: { key: 'weight', label: 'Вес' },
-  Прочность: { key: 'durability', label: 'Прочность' },
-  'Мгновенное лечение': { key: 'hpRegen', label: 'Мгновенное лечение' },
-  'Время действия': { key: 'duration', label: 'Время действия' },
-  'Макс. длительность ослепления': {
-    key: 'flashDuration',
-    label: 'Макс. длительность ослепления',
-  },
-  'Урон в центре': { key: 'damage', label: 'Урон в центре' },
-  'Радиус действия': { key: 'radius', label: 'Радиус действия' },
+// Ключи характеристик в сыром тултипе (данные игры на русском).
+const BUFF_KEYS: Record<string, ItemStatKey> = {
+  Вес: 'weight',
+  Прочность: 'durability',
+  'Мгновенное лечение': 'hpRegen',
+  'Время действия': 'duration',
+  'Макс. длительность ослепления': 'flashDuration',
+  'Урон в центре': 'damage',
+  'Радиус действия': 'radius',
 }
 
 // Набор характеристик по категориям. Если поля нет в данных предмета, строка не выводится.
@@ -44,17 +42,6 @@ const CATEGORY_STATS: Record<string, ItemStatKey[]> = {
   grenade: ['weight', 'flashDuration', 'damage', 'radius'],
   misc: ['weight', 'durability', 'usages'],
   other: ['weight', 'durability'],
-}
-
-const STAT_LABELS: Record<ItemStatKey, string> = {
-  weight: 'Вес',
-  durability: 'Прочность',
-  hpRegen: 'Мгновенное лечение',
-  duration: 'Время действия',
-  flashDuration: 'Макс. длительность ослепления',
-  damage: 'Урон в центре',
-  radius: 'Радиус действия',
-  usages: 'Использований',
 }
 
 const USAGE_KEY = 'customitem.lore.command.info.usages_left'
@@ -78,14 +65,14 @@ function parseStats(buffs: string[]): Map<ItemStatKey, string> {
   for (let i = 0; i < buffs.length; i++) {
     const match = /^([^:]+):\s*(.+)$/.exec(buffs[i])
     if (!match) continue
-    const meta = LABELS[match[1]]
-    if (!meta || result.has(meta.key)) continue
+    const key = BUFF_KEYS[match[1]]
+    if (!key || result.has(key)) continue
 
     const raw = match[2].trim()
     const formatted = findFormattedValue(buffs, i + 1)
     let value = formatted || raw.replace('.', ',')
-    if (!formatted && meta.key === 'weight') value = `${value} кг`
-    result.set(meta.key, value)
+    if (!formatted && key === 'weight') value = `${value} кг`
+    result.set(key, value)
   }
 
   const usageIndex = buffs.indexOf(USAGE_KEY)
@@ -112,17 +99,17 @@ export function cleanItemDescription(description: string | null | undefined): st
     .join('\n\n')
 }
 
-export function getItemDetails(item: Item): ItemDetails {
+export function getItemDetails(item: Item, language: Language = 'ru'): ItemDetails {
   const parsed = parseStats(item.buffs || [])
   const allowed = CATEGORY_STATS[item.category] || ['weight']
   const stats: ItemStat[] = []
   for (const key of allowed) {
     const value = parsed.get(key)
     if (!value) continue
-    stats.push({ key, label: STAT_LABELS[key], value })
+    stats.push({ key, value })
   }
   return {
-    description: cleanItemDescription(item.description),
+    description: cleanItemDescription(getItemDescriptionSource(item, language)),
     stats,
   }
 }

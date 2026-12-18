@@ -1,19 +1,51 @@
 :root {
   --bg: #12140e;
+  --bg-stripe: rgba(255, 255, 255, 0.012);
   --side: #0d0f0a;
   --card: #191b13;
+  --card-hover: #1d2015;
+  --chip-hover: #15180f;
+  --brand-bg: #24261b;
+  --brand-border: #5a5438;
   --line: #3d3f30;
+  --line-hover: #6b6240;
   --text: #d6d0bc;
   --muted: #85866f;
   --accent: #a98a52;
   --accent-dim: #b99a62;
   --accent-soft: rgba(169, 138, 82, 0.09);
   --badge: #232619;
+  --warning-line: #8c7448;
+  --danger-line: #7a3b3b;
+  --danger-text: #c98a8a;
   --font-head: Consolas, 'Courier New', monospace;
   color-scheme: dark;
   font-family: 'Segoe UI', Inter, Arial, sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+:root[data-theme='light'] {
+  --bg: #f4f1e6;
+  --bg-stripe: rgba(36, 35, 22, 0.022);
+  --side: #ebe6d6;
+  --card: #fbf8ee;
+  --card-hover: #f1ecdc;
+  --chip-hover: #e9e3d2;
+  --brand-bg: #e8e1ce;
+  --brand-border: #b3a27a;
+  --line: #c9c1a8;
+  --line-hover: #9c8656;
+  --text: #2a2a1f;
+  --muted: #62604f;
+  --accent: #7a5c23;
+  --accent-dim: #684d1b;
+  --accent-soft: rgba(122, 92, 35, 0.1);
+  --badge: #e7e1cf;
+  --warning-line: #a67c2e;
+  --danger-line: #b06a63;
+  --danger-text: #9b3f3a;
+  color-scheme: light;
 }
 
 * {
@@ -26,7 +58,7 @@ body {
   background-color: var(--bg);
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(255, 255, 255, 0.012) 0 1px,
+    var(--bg-stripe) 0 1px,
     transparent 1px 4px
   );
 }
@@ -63,9 +95,9 @@ input {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid #5a5438;
+  border: 1px solid var(--brand-border);
   border-radius: 2px;
-  background: #24261b;
+  background: var(--brand-bg);
   color: var(--accent);
   font: 700 20px/1 var(--font-head);
 }
@@ -89,9 +121,79 @@ input {
   letter-spacing: 0.1em;
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .tabs {
   display: flex;
   gap: 6px;
+}
+
+.theme-switch,
+.language-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--side);
+}
+
+.theme-option {
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 1px;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-head);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.theme-option:hover {
+  color: var(--text);
+}
+
+.theme-option.active {
+  border-color: var(--line-hover);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.data-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.header-button {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--side);
+  color: var(--muted);
+  font-family: var(--font-head);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.header-button:hover:not(:disabled) {
+  border-color: var(--line-hover);
+  color: var(--accent);
+}
+
+.header-button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .tab {
@@ -175,8 +277,8 @@ input {
 }
 
 .skill-card:hover {
-  border-color: #6b6240;
-  background: #1d2015;
+  border-color: var(--line-hover);
+  background: var(--card-hover);
 }
 
 .skill-card-top {
@@ -250,6 +352,36 @@ input {
   align-content: start;
 }
 
+.quick-rows {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.quick-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.quick-label {
+  flex: 0 0 84px;
+  padding-top: 4px;
+  color: var(--accent-dim);
+  font-family: var(--font-head);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: 300px 1fr;
@@ -277,7 +409,7 @@ input {
 
 .search:focus,
 .qty-label input:focus {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
 }
 
 .qty-label input {
@@ -304,12 +436,12 @@ input {
 }
 
 .chip-button:hover {
-  border-color: #6b6240;
-  background: #15180f;
+  border-color: var(--line-hover);
+  background: var(--chip-hover);
 }
 
 .chip-button.active {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
   background: var(--accent-soft);
   color: var(--accent-dim);
 }
@@ -394,6 +526,44 @@ input {
   flex: 1;
 }
 
+.item-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.item-title-row h2 {
+  margin: 0;
+}
+
+.item-star {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--side);
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.item-star:hover {
+  border-color: var(--line-hover);
+  color: var(--accent);
+}
+
+.item-star.active {
+  border-color: var(--line-hover);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .description {
   margin: 10px 0 0;
   line-height: 1.5;
@@ -427,15 +597,15 @@ input {
 
 .badge.warning,
 .badge.energy {
-  border-color: #8c7448;
+  border-color: var(--warning-line);
   background: transparent;
   color: var(--accent);
 }
 
 .badge.danger {
-  border-color: #7a3b3b;
+  border-color: var(--danger-line);
   background: transparent;
-  color: #c98a8a;
+  color: var(--danger-text);
 }
 
 .tags {
@@ -469,7 +639,7 @@ input {
 }
 
 .calc-reset:hover {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
   color: var(--accent);
 }
 
@@ -599,7 +769,7 @@ input {
 }
 
 .calc-toggle button.active {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -642,7 +812,7 @@ input {
 }
 
 .num-field input:focus {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
 }
 
 .num-clear {
@@ -662,7 +832,7 @@ input {
 }
 
 .num-clear:hover:not(:disabled) {
-  border-color: #6b6240;
+  border-color: var(--line-hover);
   color: var(--accent);
 }
 
@@ -699,6 +869,57 @@ input {
 .calc-missing {
   color: var(--accent);
   font-size: 11px;
+}
+
+.craft-needs-energy {
+  margin-top: 0;
+}
+
+.craft-needs-group {
+  margin-top: 10px;
+}
+
+.craft-needs-group h4 {
+  margin: 0 0 5px;
+  color: var(--muted);
+  font-family: var(--font-head);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.need-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.need-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--side);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.need-label {
+  color: var(--accent-dim);
+  font-weight: 600;
+}
+
+.need-items {
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .recipe-meta {
@@ -787,6 +1008,63 @@ input {
   font-size: 22px;
 }
 
+.chip-main {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chip-with-star {
+  gap: 4px;
+}
+
+.chip-md.chip-with-star .chip-main {
+  gap: 8px;
+}
+
+.chip-sm.chip-with-star .chip-main {
+  gap: 6px;
+}
+
+.chip-lg.chip-with-star .chip-main {
+  gap: 10px;
+}
+
+.chip-star {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chip-star:hover,
+.chip-star.active {
+  color: var(--accent);
+}
+
+.chip-sm .chip-star {
+  font-size: 12px;
+}
+
+.chip-lg .chip-star {
+  font-size: 16px;
+}
+
 .chip-name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -809,7 +1087,7 @@ input {
 }
 
 .chip-note.danger {
-  color: #c98a8a;
+  color: var(--danger-text);
 }
 
 .chip-check {
@@ -898,6 +1176,11 @@ input {
   .header {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .header-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .workspace {

@@ -1,16 +1,126 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
+import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
+import { readFile, writeFile } from 'fs/promises'
+import { extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import icon from '../../resources/icon.png?asset'
+import icon from '../../build/icon.png?asset'
+import {
+  createUserDataFile,
+  parseUserDataFile,
+  type UserDataErrorDialogRequest,
+  type UserDataExportRequest,
+  type UserDataExportResult,
+  type UserDataImportRequest,
+  type UserDataImportResult,
+} from '../shared/userData'
+
+function registerUserDataHandlers(): void {
+  ipcMain.handle(
+    'user-data:export',
+    async (event, request: UserDataExportRequest): Promise<UserDataExportResult> => {
+      const parent = BrowserWindow.fromWebContents(event.sender)
+      const options = {
+        title: request.dialogTitle,
+        defaultPath: join(app.getPath('documents'), request.defaultFileName),
+        filters: [{ name: request.filterName, extensions: ['json'] }],
+      }
+      const result = parent
+        ? await dialog.showSaveDialog(parent, options)
+        : await dialog.showSaveDialog(options)
+      if (result.canceled || !result.filePath) {
+        return { status: 'cancelled' }
+      }
+
+      const filePath = extname(result.filePath) ? result.filePath : `${result.filePath}.json`
+      try {
+        const file = createUserDataFile(request.data)
+        await writeFile(filePath, `${JSON.stringify(file, null, 2)}\n`, 'utf8')
+        return { status: 'saved' }
+      } catch {
+        return { status: 'error', error: { code: 'writeFailed' } }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'user-data:import',
+    async (event, request: UserDataImportRequest): Promise<UserDataImportResult> => {
+      const parent = BrowserWindow.fromWebContents(event.sender)
+      const options = {
+        title: request.dialogTitle,
+        properties: ['openFile' as const],
+        filters: [{ name: request.filterName, extensions: ['json'] }],
+      }
+      const result = parent
+        ? await dialog.showOpenDialog(parent, options)
+        : await dialog.showOpenDialog(options)
+      if (result.canceled || result.filePaths.length === 0) {
+        return { status: 'cancelled' }
+      }
+
+      let content: string
+      try {
+        content = await readFile(result.filePaths[0], 'utf8')
+      } catch {
+        return { status: 'error', error: { code: 'readFailed' } }
+      }
+
+      const parsed = parseUserDataFile(content)
+      if (!parsed.ok) {
+        return { status: 'error', error: parsed.error }
+      }
+
+      const confirmationOptions = {
+        type: 'question' as const,
+        title: request.confirmTitle,
+        message: request.confirmMessage,
+        detail: request.confirmDetail,
+        buttons: [request.confirmButton, request.cancelButton],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      }
+      const confirmation = parent
+        ? await dialog.showMessageBox(parent, confirmationOptions)
+        : await dialog.showMessageBox(confirmationOptions)
+      if (confirmation.response !== 0) {
+        return { status: 'cancelled' }
+      }
+
+      return { status: 'imported', data: parsed.data }
+    }
+  )
+
+  ipcMain.handle(
+    'user-data:show-error',
+    async (event, request: UserDataErrorDialogRequest): Promise<void> => {
+      const parent = BrowserWindow.fromWebContents(event.sender)
+      const options = {
+        type: 'error' as const,
+        title: request.title,
+        message: request.message,
+        buttons: [request.buttonLabel],
+        defaultId: 0,
+        noLink: true,
+      }
+      if (parent) {
+        await dialog.showMessageBox(parent, options)
+      } else {
+        await dialog.showMessageBox(options)
+      }
+    }
+  )
+}
 
 function createWindow(): void {
+  const windowIcon = app.isPackaged ? join(process.resourcesPath, 'icon.png') : icon
+
   // Create the browser window.
   const mainWindow = new BrowserWindow({
     width: 900,
     height: 670,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    icon: windowIcon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
@@ -40,7 +150,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.stalzone.craftcalculator')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -51,6 +161,8 @@ app.whenReady().then(() => {
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  registerUserDataHandlers()
 
   createWindow()
 

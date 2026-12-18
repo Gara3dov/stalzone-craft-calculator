@@ -1,8 +1,23 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type {
+  UserDataApi,
+  UserDataErrorDialogRequest,
+  UserDataExportRequest,
+  UserDataExportResult,
+  UserDataImportRequest,
+  UserDataImportResult,
+} from '../shared/userData'
 
 // Custom APIs for renderer
-const api = {}
+const api: UserDataApi = {
+  exportData: (request: UserDataExportRequest) =>
+    ipcRenderer.invoke('user-data:export', request) as Promise<UserDataExportResult>,
+  importData: (request: UserDataImportRequest) =>
+    ipcRenderer.invoke('user-data:import', request) as Promise<UserDataImportResult>,
+  showError: (request: UserDataErrorDialogRequest) =>
+    ipcRenderer.invoke('user-data:show-error', request) as Promise<void>,
+}
 
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise

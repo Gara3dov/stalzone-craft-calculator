@@ -84,3 +84,14 @@ electron-builder. Менеджер пакетов: npm.
 - `npm run build` — сборка; `npm run build:win` — установщик Windows.
 - `npm run fetch-data` — собрать `data/` и `public/icons` из GitHub EXBO
   (опции: `--source <путь>`, `--ref <sha|ветка>`, `--latest`).
+
+## Текущее состояние
+- Интерфейс: 8 разделов навыков (сетка 4×2), каталог с поиском Fuse.js, карточка предмета, калькулятор и статичное дерево крафта; общие плашки — `src/renderer/src/components/Chip.tsx`.
+- Карточка: `src/shared/itemDetails.ts` чистит описание от разметки/строки «Не крафтится:» и выводит характеристики по категориям из `buffs`.
+- Калькулятор: `src/shared/craftCalculator.ts` + `CraftCalculator.tsx` — рекурсивные таблицы, «крафтить/купить», «Есть», цены, localStorage (`stalzone-craft-calculator.v1`), защита от циклов.
+- Дерево крафта: `src/shared/craftTree.ts`, компонент `CraftTreeView` в `App.tsx`; вложенные узлы свёрнуты по умолчанию.
+- Данные: `data/items.json`, `recipes.json`, `craftMeta.json`, `icons.json`, `meta.json` (435 предметов, 373 рецепта, 435 иконок; источник — зафиксированный commit из `meta.json`).
+- Загрузка данных: JSON статически импортируются в `src/renderer/src/data.ts` и попадают в сборку Vite (без чтения файлов через IPC).
+- Иконки: PNG лежат в `public/icons/<категория>/`, путь берётся из `data/icons.json`; `data.ts` строит URL через `import.meta.env.BASE_URL`, `ItemIcon` показывает `?` при ошибке. `electron.vite.config.ts` задаёт `publicDir: resolve('public')`, CSP разрешает `img-src 'self' file: data:`.
+- `npm run fetch-data` собирает `data/` и копирует PNG в `public/icons`; сейчас иконок 435.
+- Известные проблемы: `fetch-data.mjs` обрезает `buffs` до 20 элементов, часть характеристик/использований/длительностей теряется; в данных нет локализованных текстов баффов/дебаффов (только ключи `effect_type`), пробиваемости, горения и снижения урона бронёй.

@@ -1,3 +1,5 @@
+export type Language = 'ru' | 'en'
+
 export interface LocalizedText {
   ru?: string
   en?: string
@@ -14,6 +16,7 @@ export interface Item {
   color: string | null
   status: string | null
   description: string
+  descriptionI18n?: LocalizedText | null
   buffs: string[]
   icon: string | null
   usedForCraft: boolean

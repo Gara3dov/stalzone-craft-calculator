@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useI18n } from '../i18n'
 
 export function ItemIcon({
   src,
@@ -9,13 +10,14 @@ export function ItemIcon({
   className: string
   alt?: string
 }): React.JSX.Element {
+  const { t } = useI18n()
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
   if (!src || failedSrc === src) {
     return (
       <span
         className={`${className} icon-placeholder`}
         role="img"
-        aria-label={alt || 'Нет изображения'}
+        aria-label={alt || t.noImage}
       >
         ?
       </span>
