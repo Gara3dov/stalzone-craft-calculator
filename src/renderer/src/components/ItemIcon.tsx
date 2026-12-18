@@ -1,0 +1,25 @@
+import { useState } from 'react'
+
+export function ItemIcon({
+  src,
+  className,
+  alt = '',
+}: {
+  src: string | undefined
+  className: string
+  alt?: string
+}): React.JSX.Element {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  if (!src || failedSrc === src) {
+    return (
+      <span
+        className={`${className} icon-placeholder`}
+        role="img"
+        aria-label={alt || 'Нет изображения'}
+      >
+        ?
+      </span>
+    )
+  }
+  return <img className={className} src={src} alt={alt} onError={() => setFailedSrc(src)} />
+}

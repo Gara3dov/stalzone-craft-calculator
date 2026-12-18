@@ -346,7 +346,7 @@ async function main() {
       item.icon = await findIcon(ruRoot, item.id, raw.file)
       if (item.icon) {
         const sourceIcon = path.join(ruRoot, item.icon.replace(/^\//, ''))
-        const targetIcon = path.join(iconsDir, item.icon.replace(/^\//, ''))
+        const targetIcon = path.join(publicDir, item.icon.replace(/^\//, ''))
         await mkdir(path.dirname(targetIcon), { recursive: true })
         if (await exists(sourceIcon)) {
           await copyFile(sourceIcon, targetIcon)

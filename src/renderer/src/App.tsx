@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import Fuse from 'fuse.js'
 import {
   craftMeta,
@@ -14,51 +14,38 @@ import {
   findRecipe,
   type CraftTreeNode,
 } from '../../shared/craftTree'
+import {
+  type CalculatorRowState,
+  type CalculatorState,
+} from '../../shared/craftCalculator'
 import { APP_VERSION, GAME_VERSION } from '../../shared/appInfo'
+import { getItemDetails } from '../../shared/itemDetails'
+import { Chip } from './components/Chip'
+import { CraftCalculator } from './components/CraftCalculator'
+import { ItemIcon } from './components/ItemIcon'
 import type { Recipe } from '../../shared/types'
 
 type View = 'skills' | 'skill' | 'calculator'
 
-interface ResourcePlan {
-  itemId: string
-  qty: number
-  cycle: boolean
+interface StoredCalculatorCard extends CalculatorState {
+  qty?: number
 }
 
-function calculatePlan(
-  itemId: string,
-  qty: number,
-  decisions: Record<string, boolean>,
-  recipes: Recipe[],
-  ancestorIds: string[] = [],
-  plan: Map<string, ResourcePlan> = new Map()
-): Map<string, ResourcePlan> {
-  if (qty <= 0) return plan
+type StoredCalculators = Record<string, StoredCalculatorCard>
 
-  const recipe = findRecipe(itemId, recipes)
-  const shouldCraft = recipe && !ancestorIds.includes(itemId) && decisions[itemId] !== false
-  if (!shouldCraft || !recipe) {
-    const existing = plan.get(itemId)
-    plan.set(itemId, {
-      itemId,
-      qty: (existing?.qty || 0) + qty,
-      cycle: ancestorIds.includes(itemId) || existing?.cycle || false,
-    })
-    return plan
-  }
+const CALC_STORAGE_KEY = 'stalzone-craft-calculator.v1'
+const EMPTY_CALC_STATE: CalculatorState = { rows: {}, prices: {} }
 
-  const multiplier = qty / recipe.outputQty
-  for (const input of recipe.inputs) {
-    calculatePlan(
-      input.id,
-      input.qty * multiplier,
-      decisions,
-      recipes,
-      [...ancestorIds, itemId],
-      plan
-    )
+function loadCalculators(): StoredCalculators {
+  try {
+    if (typeof window === 'undefined') return {}
+    const raw = window.localStorage.getItem(CALC_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as StoredCalculators) : {}
+  } catch {
+    return {}
   }
-  return plan
 }
 
 function formatQty(value: number): string {
@@ -75,28 +62,45 @@ function groupBySubcategory(skill: SkillSection): [string, Recipe[]][] {
   return [...groups.entries()]
 }
 
-function renderTree(node: CraftTreeNode, level: number): React.JSX.Element {
+function CraftTreeView({
+  node,
+  depth = 0,
+}: {
+  node: CraftTreeNode
+  depth?: number
+}): React.JSX.Element {
+  const [open, setOpen] = useState(depth === 0)
   const item = itemById.get(node.itemId)
-  const icon = iconById.get(node.itemId)
-  const recipe = node.recipe
+  const hasChildren = !node.cycle && node.children.length > 0
+
+  const chip = (
+    <Chip
+      size="sm"
+      className="tree-chip"
+      onClick={hasChildren ? () => setOpen((value) => !value) : undefined}
+    >
+      {hasChildren && <span className="tree-toggle">{open ? '▾' : '▸'}</span>}
+      <ItemIcon className="chip-icon" src={iconById.get(node.itemId)} />
+      <span className="chip-name">{item?.name || node.itemId}</span>
+      <span className="chip-qty">×{formatQty(node.qty)}</span>
+    </Chip>
+  )
+
+  if (!hasChildren) {
+    return <li className="tree-node">{chip}</li>
+  }
+
   return (
-    <li className="tree-node" style={{ marginLeft: level * 18 }}>
-      <div className="tree-row">
-        {icon && <img className="tree-icon" src={icon} alt="" />}
-        <span>{item?.name || node.itemId}</span>
-        <span className="tree-qty">×{formatQty(node.qty)}</span>
-        {node.cycle && <span className="badge danger">цикл</span>}
-        {!recipe && !node.cycle && <span className="badge warning">не крафтится</span>}
-        {recipe && (
-          <span className="badge">
-            {craftMeta.benches.find((bench) => bench.id === recipe.bench)?.name || recipe.bench}
-          </span>
-        )}
-      </div>
-      {node.children.length > 0 && (
-        <ul>
+    <li className="tree-node">
+      {chip}
+      {open && (
+        <ul className="tree-children">
           {node.children.map((child, index) => (
-            <div key={`${child.itemId}-${index}`}>{renderTree(child, level + 1)}</div>
+            <CraftTreeView
+              key={`${child.itemId}-${index}`}
+              node={child}
+              depth={depth + 1}
+            />
           ))}
         </ul>
       )}
@@ -109,8 +113,7 @@ function App(): React.JSX.Element {
   const [activeSkillId, setActiveSkillId] = useState(skills[0]?.id || '')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState('vjy3n')
-  const [qty, setQty] = useState(4)
-  const [decisions, setDecisions] = useState<Record<string, boolean>>({})
+  const [calculatorCards, setCalculatorCards] = useState<StoredCalculators>(loadCalculators)
 
   const activeSkill = skills.find((skill) => skill.id === activeSkillId) || skills[0]
   const groupedRecipes = useMemo(
@@ -137,17 +140,76 @@ function App(): React.JSX.Element {
 
   const selected = itemById.get(selectedId)
   const selectedIcon = iconById.get(selectedId)
-  const recipe = useMemo(() => findRecipe(selectedId, recipes), [selectedId])
-  const plan = useMemo(
-    () => [...calculatePlan(selectedId, qty, decisions, recipes).values()],
-    [selectedId, qty, decisions]
+  const selectedDetails = useMemo(
+    () => (selected ? getItemDetails(selected) : null),
+    [selected]
   )
-  const tree = useMemo(() => buildCraftTree(selectedId, qty, recipes), [selectedId, qty])
+  const recipe = useMemo(() => findRecipe(selectedId, recipes), [selectedId])
+  const currentCard = calculatorCards[selectedId]
+  const needed = currentCard ? currentCard.qty : recipe?.outputQty ?? 1
+  const calcState: CalculatorState = currentCard || EMPTY_CALC_STATE
+  const tree = useMemo(
+    () => buildCraftTree(selectedId, needed ?? 0, recipes),
+    [selectedId, needed]
+  )
 
-  const perkNames = new Map(craftMeta.perks.map((perk) => [perk.id, perk.name]))
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CALC_STORAGE_KEY, JSON.stringify(calculatorCards))
+    } catch {
+      // localStorage can be unavailable; calculation still works in memory.
+    }
+  }, [calculatorCards])
+
+  const updateCurrentCard = (updater: (card: StoredCalculatorCard) => StoredCalculatorCard): void => {
+    setCalculatorCards((current) => {
+      const existing = current[selectedId] || {
+        qty: recipe?.outputQty ?? 1,
+        rows: {},
+        prices: {},
+      }
+      return { ...current, [selectedId]: updater(existing) }
+    })
+  }
+
+  const handleNeededChange = (value: number | undefined): void => {
+    updateCurrentCard((current) => ({ ...current, qty: value }))
+  }
+
+  const handleRowChange = (path: string, patch: Partial<CalculatorRowState>): void => {
+    updateCurrentCard((current) => ({
+      ...current,
+      rows: {
+        ...current.rows,
+        [path]: { ...(current.rows[path] || {}), ...patch },
+      },
+    }))
+  }
+
+  const handlePriceChange = (resourceId: string, price: number | undefined): void => {
+    updateCurrentCard((current) => {
+      const prices = { ...current.prices }
+      if (price === undefined) delete prices[resourceId]
+      else prices[resourceId] = price
+      return { ...current, prices }
+    })
+  }
+
+  const handleReset = (): void => {
+    updateCurrentCard(() => ({
+      qty: recipe?.outputQty ?? 1,
+      rows: {},
+      prices: {},
+    }))
+  }
+
   const benchNames = new Map(craftMeta.benches.map((bench) => [bench.id, bench.name]))
+  const benchIds = new Set(craftMeta.benches.map((bench) => bench.id))
   const featureNames = new Map(craftMeta.features.map((feature) => [feature.id, feature.name]))
-  const featureLabels = recipe?.requirements.features.map((id) => featureNames.get(id) || id) || []
+  const featureLabels =
+    recipe?.requirements.features
+      .filter((id) => !benchIds.has(id))
+      .map((id) => featureNames.get(id) || id) || []
 
   const openSkill = (id: string) => {
     setActiveSkillId(id)
@@ -156,7 +218,6 @@ function App(): React.JSX.Element {
 
   const openCraft = (craft: Recipe) => {
     setSelectedId(craft.output)
-    setQty(Math.max(1, craft.outputQty))
     setView('calculator')
   }
 
@@ -208,7 +269,7 @@ function App(): React.JSX.Element {
                 onClick={() => openSkill(skill.id)}
               >
                 <div className="skill-card-top">
-                  {skill.icon && <img className="skill-icon" src={skill.icon} alt="" />}
+                  <ItemIcon className="skill-icon" src={skill.icon} />
                   <span className="skill-count">{skill.recipes.length} крафтов</span>
                 </div>
                 <h3>{skill.name}</h3>
@@ -240,27 +301,22 @@ function App(): React.JSX.Element {
                   <h3>{subcategory}</h3>
                   <span className="muted">{group.length}</span>
                 </div>
-                <div className="craft-list">
+                <div className="chip-list craft-list">
                   {group.map((craft) => {
                     const output = itemById.get(craft.output)
-                    const icon = iconById.get(craft.output)
+                    const title = `${
+                      benchNames.get(craft.bench) || craft.bench
+                    } · ${formatQty(craft.outputQty)} шт. · ${craft.energy} энергии`
                     return (
-                      <button
-                        type="button"
-                        className="craft-row"
+                      <Chip
                         key={craft.id}
+                        size="lg"
+                        title={title}
                         onClick={() => openCraft(craft)}
                       >
-                        {icon && <img className="item-icon" src={icon} alt="" />}
-                        <span className="craft-text">
-                          <span className="craft-name">{output?.name || craft.output}</span>
-                          <span className="craft-meta">
-                            {benchNames.get(craft.bench) || craft.bench} · {formatQty(craft.outputQty)} шт. ·{' '}
-                            {craft.energy} энергии
-                          </span>
-                        </span>
-                        <span className="craft-arrow">→</span>
-                      </button>
+                        <ItemIcon className="chip-icon" src={iconById.get(craft.output)} />
+                        <span className="chip-name">{output?.name || craft.output}</span>
+                      </Chip>
                     )
                   })}
                 </div>
@@ -298,22 +354,17 @@ function App(): React.JSX.Element {
                   ? `Найдено: ${filteredItems.length}`
                   : `Показаны первые ${filteredItems.length} предметов`}
               </p>
-              <ul className="item-list">
+              <ul className="chip-list item-list">
                 {filteredItems.map((item) => (
                   <li key={item.id}>
-                    <button
-                      type="button"
-                      className={item.id === selectedId ? 'item active' : 'item'}
+                    <Chip
+                      size="lg"
+                      active={item.id === selectedId}
                       onClick={() => setSelectedId(item.id)}
                     >
-                      {iconById.get(item.id) && (
-                        <img className="item-icon" src={iconById.get(item.id)} alt="" />
-                      )}
-                      <span className="item-text">
-                        <span className="item-name">{item.name}</span>
-                        <span className="item-category">{item.category}</span>
-                      </span>
-                    </button>
+                      <ItemIcon className="chip-icon" src={iconById.get(item.id)} />
+                      <span className="chip-name">{item.name}</span>
+                    </Chip>
                   </li>
                 ))}
               </ul>
@@ -323,25 +374,32 @@ function App(): React.JSX.Element {
               {selected ? (
                 <>
                   <article className="card item-card">
-                    {selectedIcon && <img className="detail-icon" src={selectedIcon} alt={selected.name} />}
+                    <ItemIcon className="detail-icon" src={selectedIcon} alt={selected.name} />
                     <div className="item-detail">
                       <h2>{selected.name}</h2>
-                      <p className="muted">
-                        {selected.category} · {selected.id}
-                      </p>
-                      {selected.usedForCraft && <span className="badge">используется для крафтов</span>}
-                      {selected.hideoutObject && <span className="badge">объект убежища</span>}
-                      {selected.craftable === false && <span className="badge warning">не крафтится</span>}
-                      {selected.energy !== null && <span className="badge energy">энергия {selected.energy}</span>}
-                      {selected.description && <p className="description">{selected.description}</p>}
-                      {selected.buffs.length > 0 && (
-                        <div className="tags">
-                          {selected.buffs.map((buff, index) => (
-                            <span className="tag" key={`${buff}-${index}`}>
-                              {buff}
-                            </span>
+                      <div className="badges">
+                        {selected.usedForCraft && (
+                          <span className="badge">используется для крафтов</span>
+                        )}
+                        {selected.hideoutObject && <span className="badge">объект убежища</span>}
+                        {selected.craftable === false && (
+                          <span className="badge warning">не крафтится</span>
+                        )}
+                        {selected.energy !== null && (
+                          <span className="badge energy">энергия {selected.energy}</span>
+                        )}
+                      </div>
+                      {selectedDetails?.description && (
+                        <p className="description">{selectedDetails.description}</p>
+                      )}
+                      {selectedDetails && selectedDetails.stats.length > 0 && (
+                        <ul className="item-stats">
+                          {selectedDetails.stats.map((stat) => (
+                            <li key={stat.key}>
+                              {stat.label}: {stat.value}
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       )}
                     </div>
                   </article>
@@ -349,95 +407,62 @@ function App(): React.JSX.Element {
                   {recipe && (
                     <article className="card">
                       <h3>Рецепт</h3>
-                      <p>
-                        <strong>Верстак:</strong> {benchNames.get(recipe.bench) || recipe.bench} ·{' '}
-                        <strong>Категория:</strong> {recipe.category} / {recipe.subcategory}
-                      </p>
-                      <p>
-                        <strong>Выход:</strong> {formatQty(recipe.outputQty)} шт. · <strong>Энергия:</strong>{' '}
-                        {recipe.energy}
-                      </p>
-                      <p>
-                        <strong>Требования:</strong>{' '}
-                        {Object.entries(recipe.requirements.perks)
-                          .map(([id, level]) => `${perkNames.get(id) || id} ${level}`)
-                          .join(', ') || 'нет'}
-                        {featureLabels.length > 0 && ` · ${featureLabels.join(', ')}`}
+                      <div className="recipe-meta">
+                        <span>
+                          <strong>Выход:</strong> {formatQty(recipe.outputQty)} шт.
+                        </span>
+                        <span>
+                          <strong>Энергия:</strong> {recipe.energy}
+                        </span>
+                        <span>
+                          <strong>Верстак:</strong> {benchNames.get(recipe.bench) || recipe.bench}
+                        </span>
+                        <span>
+                          <strong>Требования:</strong> {featureLabels.join(', ') || 'нет'}
+                        </span>
+                      </div>
+                      <div className="chip-list recipe-inputs">
+                        {recipe.inputs.map((input) => (
+                          <Chip key={input.id} size="sm">
+                            <span className="chip-name">
+                              {itemById.get(input.id)?.name || input.id}
+                            </span>
+                            <span className="chip-qty">×{formatQty(input.qty)}</span>
+                          </Chip>
+                        ))}
+                      </div>
+                    </article>
+                  )}
+
+                  {recipe ? (
+                    <CraftCalculator
+                      itemId={selectedId}
+                      recipe={recipe}
+                      needed={needed}
+                      onNeededChange={handleNeededChange}
+                      state={calcState}
+                      onRowChange={handleRowChange}
+                      onPriceChange={handlePriceChange}
+                      onReset={handleReset}
+                      itemById={itemById}
+                      iconById={iconById}
+                      recipes={recipes}
+                    />
+                  ) : (
+                    <article className="card">
+                      <h3>Калькулятор</h3>
+                      <p className="muted">
+                        Рецепт не найден, предмет считается базовым ресурсом.
                       </p>
                     </article>
                   )}
 
-                  <article className="card">
-                    <div className="card-header">
-                      <h3>Расчёт</h3>
-                      <label className="qty-label">
-                        Нужно штук
-                        <input
-                          type="number"
-                          min="1"
-                          value={qty}
-                          onChange={(event) => setQty(Math.max(1, Number(event.target.value) || 1))}
-                        />
-                      </label>
-                    </div>
-                    {plan.length === 0 ? (
-                      <p className="muted">Рецепт не найден, предмет считается базовым ресурсом.</p>
-                    ) : (
-                      <table className="plan-table">
-                        <thead>
-                          <tr>
-                            <th>Ресурс</th>
-                            <th>Кол-во</th>
-                            <th>Крафтить</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {plan.map((entry) => {
-                            const item = itemById.get(entry.itemId)
-                            const isCraftable = item?.craftable ?? !!findRecipe(entry.itemId, recipes)
-                            return (
-                              <tr key={entry.itemId}>
-                                <td>
-                                  <div className="plan-item">
-                                    {iconById.get(entry.itemId) && (
-                                      <img className="item-icon" src={iconById.get(entry.itemId)} alt="" />
-                                    )}
-                                    <span>{item?.name || entry.itemId}</span>
-                                    {entry.cycle && <span className="badge danger">цикл</span>}
-                                    {!isCraftable && !entry.cycle && (
-                                      <span className="badge warning">не крафтится</span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td>{formatQty(entry.qty)}</td>
-                                <td>
-                                  {isCraftable ? (
-                                    <input
-                                      type="checkbox"
-                                      checked={decisions[entry.itemId] !== false}
-                                      onChange={(event) =>
-                                        setDecisions((current) => ({
-                                          ...current,
-                                          [entry.itemId]: event.target.checked,
-                                        }))
-                                      }
-                                    />
-                                  ) : (
-                                    <span className="muted">Купить или добыть</span>
-                                  )}
-                                </td>
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    )}
-                  </article>
-
                   {recipe && (
                     <article className="card">
                       <h3>Дерево крафта</h3>
-                      <ul className="craft-tree">{renderTree(tree, 0)}</ul>
+                      <ul className="craft-tree" key={`${selectedId}-${needed ?? 0}`}>
+                        <CraftTreeView node={tree} />
+                      </ul>
                     </article>
                   )}
                 </>

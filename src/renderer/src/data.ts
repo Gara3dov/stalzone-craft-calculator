@@ -12,7 +12,13 @@ export const icons: IconEntry[] = iconsJson as IconEntry[]
 export const dataMeta = metaJson
 
 export const itemById = new Map(items.map((item) => [item.id, item]))
-export const iconById = new Map(icons.map((entry) => [entry.id, entry.icon]))
+const iconBase = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')
+
+function resolveIconUrl(icon: string): string {
+  return `${iconBase}${icon.replace(/^\//, '')}`
+}
+
+export const iconById = new Map(icons.map((entry) => [entry.id, resolveIconUrl(entry.icon)]))
 export const recipeByOutput = new Map<string, Recipe>()
 for (const recipe of recipes) {
   if (!recipeByOutput.has(recipe.output)) recipeByOutput.set(recipe.output, recipe)
@@ -46,6 +52,18 @@ function recipeSkillId(recipe: Recipe): string | null {
 const perkById = new Map(craftMeta.perks.map((perk) => [perk.id, perk]))
 const benchById = new Map(craftMeta.benches.map((bench) => [bench.id, bench]))
 
+// Представительные иконки предметов для 8 разделов крафта.
+const SKILL_ICONS: Record<string, string> = {
+  ammunition: 'okp24',
+  cooking: 'j5456',
+  pyrotechnics: '1r0y6',
+  brewing: 'drmwj',
+  armorer: 'g325',
+  medicine: 'g4lk0',
+  engineering: 'w6l2',
+  materials: 'nmo2',
+}
+
 export const skills: SkillSection[] = SKILL_ORDER.map((id) => {
   const skillRecipes = recipes.filter((recipe) => recipeSkillId(recipe) === id)
   const benchIds = [...new Set(skillRecipes.map((recipe) => recipe.bench))]
@@ -58,7 +76,7 @@ export const skills: SkillSection[] = SKILL_ORDER.map((id) => {
     id,
     name: perkById.get(id)?.name || id,
     benchLabel,
-    icon: iconById.get(skillRecipes[0]?.output || ''),
+    icon: iconById.get(SKILL_ICONS[id] || skillRecipes[0]?.output || ''),
     recipes: skillRecipes,
   }
 })
