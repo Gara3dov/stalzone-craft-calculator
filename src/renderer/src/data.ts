@@ -4,12 +4,14 @@ import craftMetaJson from '../../../data/craftMeta.json'
 import iconsJson from '../../../data/icons.json'
 import metaJson from '../../../data/meta.json'
 import type { CraftMeta, IconEntry, Item, Recipe } from '../../shared/types'
+import { buildIngredientRecipeIndex } from '../../shared/ingredientUsage'
 
 export const items: Item[] = itemsJson as Item[]
 export const recipes: Recipe[] = recipesJson as unknown as Recipe[]
 export const craftMeta: CraftMeta = craftMetaJson as CraftMeta
 export const icons: IconEntry[] = iconsJson as IconEntry[]
 export const dataMeta = metaJson
+export const ingredientRecipeIndex = buildIngredientRecipeIndex(recipes)
 
 export const itemById = new Map(items.map((item) => [item.id, item]))
 const iconBase = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')

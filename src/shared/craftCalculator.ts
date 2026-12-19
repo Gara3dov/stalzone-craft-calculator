@@ -13,6 +13,12 @@ export interface CalculatorState {
   prices: Record<string, number | undefined>
 }
 
+export interface CalculatorRowComparison {
+  buyCost: number
+  craftCost?: number
+  cheaper?: CalculatorMode
+}
+
 export interface CalculatorRowResult {
   itemId: string
   path: string
@@ -26,6 +32,7 @@ export interface CalculatorRowResult {
   cost?: number
   knownCost: number
   missingPrices: number
+  comparison?: CalculatorRowComparison
   subBlock?: CalculatorBlockResult
 }
 
@@ -55,13 +62,39 @@ function buildRowPath(parentPath: string, index: number, itemId: string): string
   return parentPath ? `${parentPath}/${segment}` : segment
 }
 
+function compareCraftAndBuy(
+  inputId: string,
+  buy: number,
+  price: number | undefined,
+  recipes: Recipe[],
+  state: CalculatorState,
+  ancestors: string[],
+  rowPath: string,
+  subBlock: CalculatorBlockResult | null | undefined
+): CalculatorRowComparison | undefined {
+  if (price === undefined || buy <= 0) return undefined
+  const comparisonBlock =
+    subBlock === undefined
+      ? calculateBlock(inputId, buy, recipes, state, [...ancestors, inputId], rowPath, false)
+      : subBlock
+  const buyCost = buy * price
+  const craftCost = comparisonBlock?.cost
+  if (craftCost === undefined) return { buyCost }
+  return {
+    buyCost,
+    craftCost,
+    cheaper: craftCost < buyCost ? 'craft' : buyCost < craftCost ? 'buy' : undefined,
+  }
+}
+
 function calculateBlock(
   itemId: string,
   needed: number,
   recipes: Recipe[],
   state: CalculatorState,
   ancestors: string[],
-  path: string
+  path: string,
+  includeComparison = true
 ): CalculatorBlockResult | null {
   const recipe = findRecipe(itemId, recipes)
   if (!recipe) return null
@@ -98,6 +131,19 @@ function calculateBlock(
     }
 
     if (!craftable || mode === 'buy') {
+      const comparison =
+        includeComparison && craftable && price !== undefined
+          ? compareCraftAndBuy(
+              input.id,
+              buy,
+              price,
+              recipes,
+              state,
+              ancestors,
+              rowPath,
+              undefined
+            )
+          : undefined
       if (price === undefined) {
         return {
           itemId: input.id,
@@ -127,6 +173,7 @@ function calculateBlock(
         cost,
         knownCost: cost,
         missingPrices: 0,
+        comparison,
       }
     }
 
@@ -136,7 +183,8 @@ function calculateBlock(
       recipes,
       state,
       [...ancestors, input.id],
-      rowPath
+      rowPath,
+      includeComparison
     )
 
     if (!subBlock) {
@@ -186,6 +234,19 @@ function calculateBlock(
       cost: subBlock.cost,
       knownCost: subBlock.total,
       missingPrices: subBlock.missingPrices,
+      comparison:
+        includeComparison && price !== undefined
+          ? compareCraftAndBuy(
+              input.id,
+              buy,
+              price,
+              recipes,
+              state,
+              ancestors,
+              rowPath,
+              subBlock
+            )
+          : undefined,
       subBlock,
     }
   })

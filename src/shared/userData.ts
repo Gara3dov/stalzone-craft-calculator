@@ -7,6 +7,7 @@ export type UserDataTheme = 'dark' | 'light'
 
 export interface UserDataCalculatorCard extends CalculatorState {
   qty?: number
+  salePrice?: number
 }
 
 export interface UserDataSnapshot {
@@ -97,6 +98,13 @@ function isStringArray(value: unknown): value is string[] {
 function isCalculatorCard(value: unknown): value is UserDataCalculatorCard {
   if (!isPlainObject(value)) return false
   if ('qty' in value && value.qty !== undefined && !isNonNegativeNumber(value.qty)) {
+    return false
+  }
+  if (
+    'salePrice' in value &&
+    value.salePrice !== undefined &&
+    !isNonNegativeNumber(value.salePrice)
+  ) {
     return false
   }
   if (!isPlainObject(value.rows)) return false

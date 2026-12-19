@@ -3,6 +3,7 @@ import Fuse from 'fuse.js'
 import {
   craftMeta,
   iconById,
+  ingredientRecipeIndex,
   itemById,
   items,
   recipes,
@@ -15,13 +16,15 @@ import {
   type CraftTreeNode,
 } from '../../shared/craftTree'
 import {
+  calculateCraftCalculator,
   type CalculatorRowState,
   type CalculatorState,
 } from '../../shared/craftCalculator'
 import { APP_VERSION, GAME_VERSION } from '../../shared/appInfo'
 import { getItemDetails } from '../../shared/itemDetails'
+import { getIngredientUsages } from '../../shared/ingredientUsage'
 import { Chip } from './components/Chip'
-import { CraftCalculator } from './components/CraftCalculator'
+import { CraftCalculator, CraftNeedsCard } from './components/CraftCalculator'
 import { ItemIcon } from './components/ItemIcon'
 import { createI18n, I18nContext, useI18n, type I18n } from './i18n'
 import {
@@ -34,6 +37,7 @@ type View = 'skills' | 'skill' | 'calculator'
 
 interface StoredCalculatorCard extends CalculatorState {
   qty?: number
+  salePrice?: number
 }
 
 type StoredCalculators = Record<string, StoredCalculatorCard>
@@ -261,6 +265,10 @@ function App(): React.JSX.Element {
     () => (selected ? getItemDetails(selected, language) : null),
     [selected, language]
   )
+  const usedInCraft = useMemo(
+    () => getIngredientUsages(ingredientRecipeIndex, selectedId),
+    [selectedId]
+  )
   const recipe = useMemo(() => findRecipe(selectedId, recipes), [selectedId])
   const currentCard = calculatorCards[selectedId]
   const needed = currentCard ? currentCard.qty : recipe?.outputQty ?? 1
@@ -268,6 +276,11 @@ function App(): React.JSX.Element {
   const tree = useMemo(
     () => buildCraftTree(selectedId, needed ?? 0, recipes),
     [selectedId, needed]
+  )
+  const calcResult = useMemo(
+    () =>
+      recipe ? calculateCraftCalculator(selectedId, needed ?? 0, recipes, calcState) : null,
+    [recipe, selectedId, needed, recipes, calcState]
   )
 
   useEffect(() => {
@@ -347,11 +360,21 @@ function App(): React.JSX.Element {
     })
   }
 
+  const handleSalePriceChange = (value: number | undefined): void => {
+    updateCurrentCard((current) => {
+      const next = { ...current }
+      if (value === undefined) delete next.salePrice
+      else next.salePrice = value
+      return next
+    })
+  }
+
   const handleReset = (): void => {
-    updateCurrentCard(() => ({
+    updateCurrentCard((current) => ({
       qty: recipe?.outputQty ?? 1,
       rows: {},
       prices: {},
+      ...(current.salePrice !== undefined ? { salePrice: current.salePrice } : {}),
     }))
   }
 
@@ -786,11 +809,44 @@ function App(): React.JSX.Element {
                             ))}
                           </ul>
                         )}
+                        {usedInCraft.length > 0 && (
+                          <div className="used-in-craft">
+                            <h3 className="used-in-craft-title">{t.usedInCraftTitle}</h3>
+                            <div className="chip-list used-in-craft-list">
+                              {usedInCraft.map((usage) => (
+                                <Chip
+                                  key={usage.itemId}
+                                  size="sm"
+                                  onClick={() => openItem(usage.itemId)}
+                                >
+                                  <ItemIcon
+                                    className="chip-icon"
+                                    src={iconById.get(usage.itemId)}
+                                  />
+                                  <span className="chip-name">
+                                    {i18n.itemName(itemById.get(usage.itemId), usage.itemId)}
+                                  </span>
+                                  <span className="chip-qty">×{formatQty(usage.qty)}</span>
+                                </Chip>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </article>
 
                     {recipe && (
-                      <article className="card">
+                      <CraftNeedsCard
+                        result={calcResult}
+                        itemById={itemById}
+                        benchNames={benchNames}
+                        featureNames={featureNames}
+                        perkNames={perkNames}
+                      />
+                    )}
+
+                    {recipe && (
+                      <article className="card recipe-tree-card">
                         <h3>{t.recipeTitle}</h3>
                         <div className="recipe-meta">
                           <span>
@@ -822,39 +878,36 @@ function App(): React.JSX.Element {
                             </Chip>
                           ))}
                         </div>
+                        <section className="recipe-tree-section">
+                          <h3>{t.craftTreeTitle}</h3>
+                          <ul className="craft-tree" key={`${selectedId}-${needed ?? 0}`}>
+                            <CraftTreeView node={tree} />
+                          </ul>
+                        </section>
                       </article>
                     )}
 
                     {recipe ? (
                       <CraftCalculator
+                        key={selectedId}
                         itemId={selectedId}
                         recipe={recipe}
+                        result={calcResult}
                         needed={needed}
                         onNeededChange={handleNeededChange}
                         state={calcState}
+                        salePrice={currentCard?.salePrice}
+                        onSalePriceChange={handleSalePriceChange}
                         onRowChange={handleRowChange}
                         onPriceChange={handlePriceChange}
                         onReset={handleReset}
                         itemById={itemById}
                         iconById={iconById}
-                        recipes={recipes}
-                        benchNames={benchNames}
-                        featureNames={featureNames}
-                        perkNames={perkNames}
                       />
                     ) : (
                       <article className="card">
                         <h3>{t.calculatorTitle}</h3>
                         <p className="muted">{t.recipeNotFound}</p>
-                      </article>
-                    )}
-
-                    {recipe && (
-                      <article className="card">
-                        <h3>{t.craftTreeTitle}</h3>
-                        <ul className="craft-tree" key={`${selectedId}-${needed ?? 0}`}>
-                          <CraftTreeView node={tree} />
-                        </ul>
                       </article>
                     )}
                   </>

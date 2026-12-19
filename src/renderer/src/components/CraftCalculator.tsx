@@ -1,7 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   calcCrafts,
-  calculateCraftCalculator,
   type CalculatorBlockResult,
   type CalculatorRowResult,
   type CalculatorRowState,
@@ -10,12 +9,14 @@ import {
 } from '../../../shared/craftCalculator'
 import type { Item, Recipe } from '../../../shared/types'
 import { collectCraftRequirements } from '../../../shared/craftRequirements'
+import { calculateProfit } from '../../../shared/profitCalculator'
 import { useI18n } from '../i18n'
 import { ItemIcon } from './ItemIcon'
 
 interface CraftCalculatorProps {
   itemId: string
   recipe: Recipe
+  result: CalculatorBlockResult | null
   needed: number | undefined
   onNeededChange: (needed: number | undefined) => void
   state: CalculatorState
@@ -24,10 +25,8 @@ interface CraftCalculatorProps {
   onReset: () => void
   itemById: Map<string, Item>
   iconById: Map<string, string>
-  recipes: Recipe[]
-  benchNames: Map<string, string>
-  featureNames: Map<string, string>
-  perkNames: Map<string, string>
+  salePrice: number | undefined
+  onSalePriceChange: (value: number | undefined) => void
 }
 
 export function formatCalcNumber(value: number): string {
@@ -151,6 +150,19 @@ function CalcRowView({
         <span className="calc-num calc-cost">
           {row.cost === undefined ? '—' : `${formatCalcNumber(row.cost)} ₽`}
         </span>
+        {row.comparison && (
+          <div className="calc-compare">
+            <span className={row.comparison.cheaper === 'buy' ? 'cheaper' : ''}>
+              {format(t.compareBuy, { value: formatCalcNumber(row.comparison.buyCost) })}
+            </span>
+            <span className="calc-compare-sep">/</span>
+            <span className={row.comparison.cheaper === 'craft' ? 'cheaper' : ''}>
+              {row.comparison.craftCost === undefined
+                ? t.compareCraftUnknown
+                : format(t.compareCraft, { value: formatCalcNumber(row.comparison.craftCost) })}
+            </span>
+          </div>
+        )}
       </div>
 
       {row.subBlock && (
@@ -225,6 +237,7 @@ function CalcBlockView({
 export function CraftCalculator({
   itemId,
   recipe,
+  result,
   needed,
   onNeededChange,
   state,
@@ -233,24 +246,17 @@ export function CraftCalculator({
   onReset,
   itemById,
   iconById,
-  recipes,
-  benchNames,
-  featureNames,
-  perkNames,
+  salePrice,
+  onSalePriceChange,
 }: CraftCalculatorProps): React.JSX.Element {
   const { t, format, itemName } = useI18n()
   const crafts = needed === undefined ? undefined : calcCrafts(needed, recipe.outputQty)
-  const result = useMemo(
-    () => calculateCraftCalculator(itemId, needed ?? 0, recipes, state),
-    [itemId, needed, recipes, state]
+  const [includeHave, setIncludeHave] = useState(false)
+  const profit = useMemo(
+    () => calculateProfit(result, needed ?? 0, salePrice, includeHave),
+    [result, needed, salePrice, includeHave]
   )
-  const summary = useMemo(
-    () => (result ? collectCraftRequirements(result) : null),
-    [result]
-  )
-
-  const itemNames = (itemIds: string[]): string =>
-    itemIds.map((id) => itemName(itemById.get(id), id)).join(', ')
+  const displayName = itemName(itemById.get(itemId), itemId)
 
   const handleCraftsChange = (value: number | undefined): void => {
     onNeededChange(value === undefined ? undefined : value * recipe.outputQty)
@@ -277,6 +283,22 @@ export function CraftCalculator({
           </label>
         </div>
 
+        <label className="calc-sale-field">
+          <span>{t.salePriceField}</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={salePrice === undefined ? '' : String(salePrice)}
+            placeholder="—"
+            aria-label={format(t.salePriceName, { name: displayName })}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/[^0-9]/g, '')
+              onSalePriceChange(digits === '' ? undefined : Number(digits))
+            }}
+          />
+        </label>
+
         {result && (
           <>
             <CalcBlockView
@@ -297,57 +319,151 @@ export function CraftCalculator({
                 </span>
               )}
             </div>
+            <div className="calc-profit">
+              <div className="calc-profit-head">
+                <h4>{t.profitTitle}</h4>
+                <label className="profit-toggle">
+                  <input
+                    type="checkbox"
+                    checked={includeHave}
+                    onChange={(event) => setIncludeHave(event.target.checked)}
+                  />
+                  <span>{t.includeHaveAtPrice}</span>
+                </label>
+              </div>
+              <div className="profit-grid">
+                <div className="profit-row">
+                  <span>{t.profitCost}</span>
+                  <strong>{formatCalcNumber(profit.cost)} ₽</strong>
+                </div>
+                <div className="profit-row">
+                  <span>{t.profitRevenue}</span>
+                  <strong>
+                    {profit.revenue === undefined
+                      ? '—'
+                      : `${formatCalcNumber(profit.revenue)} ₽`}
+                  </strong>
+                </div>
+                <div className="profit-row">
+                  <span>{t.profitValue}</span>
+                  <strong
+                    className={
+                      profit.profit === undefined
+                        ? ''
+                        : profit.profit < 0
+                          ? 'negative'
+                          : 'positive'
+                    }
+                  >
+                    {profit.profit === undefined
+                      ? '—'
+                      : `${formatCalcNumber(profit.profit)} ₽`}
+                  </strong>
+                </div>
+                <div className="profit-row">
+                  <span>{t.profitPerUnit}</span>
+                  <strong
+                    className={
+                      profit.profitPerUnit === undefined
+                        ? ''
+                        : profit.profitPerUnit < 0
+                          ? 'negative'
+                          : 'positive'
+                    }
+                  >
+                    {profit.profitPerUnit === undefined
+                      ? '—'
+                      : `${formatCalcNumber(profit.profitPerUnit)} ₽`}
+                  </strong>
+                </div>
+              </div>
+              {!profit.costComplete && (
+                <p className="calc-missing">
+                  {format(t.profitMissingCost, { count: profit.missingPrices })}
+                </p>
+              )}
+              {salePrice === undefined && (
+                <p className="calc-missing">{t.profitMissingSalePrice}</p>
+              )}
+            </div>
           </>
         )}
       </article>
-
-      {summary && (
-        <article className="card craft-needs-card">
-          <h3>{t.craftNeedsTitle}</h3>
-          <div className="recipe-meta craft-needs-energy">
-            <span>
-              <strong>{t.totalEnergy}</strong> {formatCalcNumber(summary.totalEnergy)}
-            </span>
-          </div>
-
-          {summary.devices.length > 0 && (
-            <div className="craft-needs-group">
-              <h4>{t.devicesGroup}</h4>
-              <ul className="need-list">
-                {summary.devices.map((use) => (
-                  <li className="need-row" key={use.id}>
-                    <span className="need-label">
-                      {benchNames.get(use.id) || featureNames.get(use.id) || use.id}
-                    </span>
-                    <span className="need-items">{itemNames(use.itemIds)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {summary.perks.length > 0 && (
-            <div className="craft-needs-group">
-              <h4>{t.perksGroup}</h4>
-              <ul className="need-list">
-                {summary.perks.map((use) => (
-                  <li className="need-row" key={use.id}>
-                    <span className="need-label">
-                      {perkNames.get(use.id) || use.id}
-                      {use.level !== undefined ? format(t.perkLevel, { level: use.level }) : ''}
-                    </span>
-                    <span className="need-items">{itemNames(use.itemIds)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {summary.devices.length === 0 && summary.perks.length === 0 && (
-            <p className="muted small">{t.noCraftNeeds}</p>
-          )}
-        </article>
-      )}
     </>
+  )
+}
+
+interface CraftNeedsCardProps {
+  result: CalculatorBlockResult | null
+  itemById: Map<string, Item>
+  benchNames: Map<string, string>
+  featureNames: Map<string, string>
+  perkNames: Map<string, string>
+}
+
+export function CraftNeedsCard({
+  result,
+  itemById,
+  benchNames,
+  featureNames,
+  perkNames,
+}: CraftNeedsCardProps): React.JSX.Element | null {
+  const { t, format, itemName } = useI18n()
+  const summary = useMemo(
+    () => (result ? collectCraftRequirements(result) : null),
+    [result]
+  )
+
+  if (!summary) return null
+
+  const itemNames = (itemIds: string[]): string =>
+    itemIds.map((id) => itemName(itemById.get(id), id)).join(', ')
+
+  return (
+    <article className="card craft-needs-card">
+      <h3>{t.craftNeedsTitle}</h3>
+      <div className="recipe-meta craft-needs-energy">
+        <span>
+          <strong>{t.totalEnergy}</strong> {formatCalcNumber(summary.totalEnergy)}
+        </span>
+      </div>
+
+      {summary.devices.length > 0 && (
+        <div className="craft-needs-group">
+          <h4>{t.devicesGroup}</h4>
+          <ul className="need-list">
+            {summary.devices.map((use) => (
+              <li className="need-row" key={use.id}>
+                <span className="need-label">
+                  {benchNames.get(use.id) || featureNames.get(use.id) || use.id}
+                </span>
+                <span className="need-items">{itemNames(use.itemIds)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {summary.perks.length > 0 && (
+        <div className="craft-needs-group">
+          <h4>{t.perksGroup}</h4>
+          <ul className="need-list">
+            {summary.perks.map((use) => (
+              <li className="need-row" key={use.id}>
+                <span className="need-label">
+                  {perkNames.get(use.id) || use.id}
+                  {use.level !== undefined ? format(t.perkLevel, { level: use.level }) : ''}
+                </span>
+                <span className="need-items">{itemNames(use.itemIds)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {summary.devices.length === 0 && summary.perks.length === 0 && (
+        <p className="muted small">{t.noCraftNeeds}</p>
+      )}
+    </article>
   )
 }
