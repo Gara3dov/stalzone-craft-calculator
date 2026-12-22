@@ -113,3 +113,13 @@ export function getItemDetails(item: Item, language: Language = 'ru'): ItemDetai
     stats,
   }
 }
+
+const weightCache = new WeakMap<Item, string | null>()
+
+export function getItemWeight(item: Item): string | null {
+  const cached = weightCache.get(item)
+  if (cached !== undefined) return cached
+  const weight = parseStats(item.buffs || []).get('weight') ?? null
+  weightCache.set(item, weight)
+  return weight
+}

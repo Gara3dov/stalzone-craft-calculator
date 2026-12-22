@@ -1,0 +1,243 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  AUCTION_REGIONS,
+  AUCTION_REGISTRATION_URL,
+  DEFAULT_AUCTION_REGION,
+  type AuctionRegion,
+  type AuctionSettingsView,
+} from '../../../shared/auction'
+import { useI18n } from '../i18n'
+import { UpdatesSettings } from './UpdatesSettings'
+
+interface SettingsViewProps {
+  onSaved?: () => void
+  onOpenHelp?: () => void
+}
+
+export function SettingsView({ onSaved, onOpenHelp }: SettingsViewProps): React.JSX.Element {
+  const i18n = useI18n()
+  const { t } = i18n
+  const [settings, setSettings] = useState<AuctionSettingsView | null>(null)
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
+  const [region, setRegion] = useState<AuctionRegion>(DEFAULT_AUCTION_REGION)
+  const [demoMode, setDemoMode] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const applyView = (view: AuctionSettingsView): void => {
+    setSettings(view)
+    setClientId(view.clientId)
+    setRegion(view.region)
+    setDemoMode(view.demoMode)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async (): Promise<void> => {
+      try {
+        if (!window.api?.getAuctionSettings) throw new Error('unavailable')
+        const view = await window.api.getAuctionSettings()
+        if (cancelled) return
+        applyView(view)
+      } catch {
+        if (!cancelled) setLoadError(true)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+      if (savedTimer.current) clearTimeout(savedTimer.current)
+    }
+  }, [])
+
+  const showSaved = (): void => {
+    setSaved(true)
+    if (savedTimer.current) clearTimeout(savedTimer.current)
+    savedTimer.current = setTimeout(() => setSaved(false), 1600)
+  }
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    if (saving || loading) return
+    setSaving(true)
+    setSaveError(false)
+    setSaved(false)
+    try {
+      const next = await window.api.saveAuctionSettings({
+        clientId: clientId.trim(),
+        clientSecret: clientSecret === '' ? undefined : clientSecret,
+        region,
+        demoMode,
+      })
+      applyView(next)
+      setClientSecret('')
+      showSaved()
+      onSaved?.()
+    } catch {
+      setSaveError(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleClearKeys = async (): Promise<void> => {
+    if (saving || loading) return
+    setSaving(true)
+    setSaveError(false)
+    setSaved(false)
+    try {
+      const next = await window.api.saveAuctionSettings({
+        region,
+        demoMode,
+        clearKeys: true,
+      })
+      applyView(next)
+      setClientSecret('')
+      showSaved()
+      onSaved?.()
+    } catch {
+      setSaveError(true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const hasKeys = !!settings?.clientId || !!settings?.hasClientSecret
+  const canClear = !saving && !loading && (hasKeys || clientId.trim() !== '' || clientSecret !== '')
+
+  return (
+    <>
+      <article className="card settings-card">
+        <div className="settings-header">
+        <h3>{t.auctionSectionTitle}</h3>
+        {onOpenHelp && (
+          <a
+            className="help-link"
+            href="#help-auction"
+            title={t.auctionHelpLinkTitle}
+            onClick={(event) => {
+              event.preventDefault()
+              onOpenHelp()
+            }}
+          >
+            <span className="help-mark" aria-hidden="true">
+              ?
+            </span>
+            <span>{t.helpLinkLabel}</span>
+          </a>
+        )}
+      </div>
+      <p className="settings-intro muted">{t.auctionIntro}</p>
+      <a className="settings-link" href={AUCTION_REGISTRATION_URL} target="_blank" rel="noreferrer">
+        {t.auctionDocsLink}
+      </a>
+
+      {loading ? (
+        <p className="muted small">{t.auctionSettingsLoading}</p>
+      ) : loadError ? (
+        <p className="settings-message error" role="alert">
+          {t.auctionSettingsLoadError}
+        </p>
+      ) : (
+        <form className="settings-form" onSubmit={(event) => void handleSubmit(event)}>
+          <label className="settings-field">
+            <span>{t.auctionClientId}</span>
+            <input
+              type="text"
+              name="auctionClientId"
+              autoComplete="off"
+              spellCheck={false}
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+            />
+          </label>
+          <label className="settings-field">
+            <span>{t.auctionClientSecret}</span>
+            <input
+              type="password"
+              name="auctionClientSecret"
+              autoComplete="new-password"
+              spellCheck={false}
+              value={clientSecret}
+              placeholder={settings?.hasClientSecret ? t.auctionSecretSavedPlaceholder : ''}
+              onChange={(event) => setClientSecret(event.target.value)}
+            />
+            <span className="settings-note">{t.auctionSecretHint}</span>
+          </label>
+
+          <div className="settings-row">
+            <label className="settings-field">
+              <span>{t.auctionRegion}</span>
+              <select
+                name="auctionRegion"
+                value={region}
+                onChange={(event) => setRegion(event.target.value as AuctionRegion)}
+              >
+                {AUCTION_REGIONS.map((code) => (
+                  <option key={code} value={code}>
+                    {t.auctionRegions[code]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                checked={demoMode}
+                onChange={(event) => setDemoMode(event.target.checked)}
+              />
+              <span>{t.auctionDemoMode}</span>
+            </label>
+          </div>
+          <p className="settings-note">{t.auctionDemoModeHint}</p>
+
+          <div className="settings-actions">
+            <button type="submit" className="settings-save" disabled={saving}>
+              {saving ? t.auctionSaving : t.auctionSave}
+            </button>
+            <button
+              type="button"
+              className="settings-clear-keys"
+              disabled={!canClear}
+              onClick={() => void handleClearKeys()}
+            >
+              {t.auctionClearKeys}
+            </button>
+            {saved && (
+              <span className="settings-message" role="status">
+                {t.auctionSaved}
+              </span>
+            )}
+            {saveError && (
+              <span className="settings-message error" role="alert">
+                {t.auctionSettingsSaveError}
+              </span>
+            )}
+          </div>
+
+          {settings?.keyStorage === 'plaintext' && (
+            <p className="settings-warning" role="alert">
+              {t.auctionPlaintextWarning}
+            </p>
+          )}
+          {settings?.keyStorage === 'encrypted' && (
+            <p className="settings-note">{t.auctionKeysEncryptedNote}</p>
+          )}
+          {settings?.keyStorage === 'none' && (
+            <p className="settings-note">{t.auctionKeysNoneNote}</p>
+          )}
+          <p className="settings-note">{t.auctionSecurityNote}</p>
+        </form>
+      )}
+      </article>
+      <UpdatesSettings />
+    </>
+  )
+}

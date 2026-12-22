@@ -1,8 +1,11 @@
-import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain, clipboard } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../build/icon.png?asset'
+import { registerAuctionHandlers } from './auction'
+import { registerUpdateHandlers } from './updater'
+import { loadWindowState, saveWindowState } from './windowState'
 import {
   createUserDataFile,
   parseUserDataFile,
@@ -34,7 +37,7 @@ function registerUserDataHandlers(): void {
       try {
         const file = createUserDataFile(request.data)
         await writeFile(filePath, `${JSON.stringify(file, null, 2)}\n`, 'utf8')
-        return { status: 'saved' }
+        return { status: 'saved', filePath }
       } catch {
         return { status: 'error', error: { code: 'writeFailed' } }
       }
@@ -109,15 +112,24 @@ function registerUserDataHandlers(): void {
       }
     }
   )
+
+  ipcMain.handle('clipboard:write', (_event, text: unknown): void => {
+    if (typeof text === 'string') clipboard.writeText(text)
+  })
+
+  ipcMain.handle('app:get-version', (): string => app.getVersion())
 }
 
 function createWindow(): void {
   const windowIcon = app.isPackaged ? join(process.resourcesPath, 'icon.png') : icon
+  const savedState = loadWindowState()
 
   // Create the browser window.
   const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+    x: savedState.x,
+    y: savedState.y,
+    width: savedState.width,
+    height: savedState.height,
     show: false,
     autoHideMenuBar: true,
     icon: windowIcon,
@@ -125,6 +137,13 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
     }
+  })
+
+  if (savedState.isMaximized) mainWindow.maximize()
+  if (savedState.isFullScreen) mainWindow.setFullScreen(true)
+
+  mainWindow.on('close', () => {
+    saveWindowState(mainWindow)
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -163,8 +182,11 @@ app.whenReady().then(() => {
   ipcMain.on('ping', () => console.log('pong'))
 
   registerUserDataHandlers()
+  registerAuctionHandlers()
+  registerUpdateHandlers()
 
   createWindow()
+  // Автопроверка запускается после синхронизации настройки «Проверять при запуске» из renderer.
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the

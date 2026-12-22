@@ -47,4 +47,8 @@ linux:
 appImage:
   artifactName: ${name}-${version}.${ext}
 npmRebuild: false
-publish: null
+publish:
+  provider: github
+  owner: gara3dov
+  repo: stalzone-craft-calculator
+  releaseType: release

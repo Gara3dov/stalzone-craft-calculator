@@ -6,6 +6,8 @@ export type CalculatorMode = 'craft' | 'buy'
 export interface CalculatorRowState {
   have?: number
   mode?: CalculatorMode
+  /** Отметка «Куплено»: хранит прежнее значение «Есть» (null — поле было пустым). */
+  bought?: number | null
 }
 
 export interface CalculatorState {

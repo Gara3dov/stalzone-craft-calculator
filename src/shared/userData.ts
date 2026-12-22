@@ -1,4 +1,9 @@
 import type { CalculatorState } from './craftCalculator'
+import type { CartState } from './cartCalculator'
+import {
+  normalizeSavedCalculations,
+  type SavedCalculation,
+} from './savedCalculations'
 import type { Language } from './types'
 
 export const USER_DATA_VERSION = 1
@@ -12,6 +17,8 @@ export interface UserDataCalculatorCard extends CalculatorState {
 
 export interface UserDataSnapshot {
   calculators: Record<string, UserDataCalculatorCard>
+  cart?: CartState
+  savedCalculations?: SavedCalculation[]
   favorites: string[]
   recent: string[]
   theme: UserDataTheme
@@ -31,6 +38,8 @@ export type UserDataErrorCode =
   | 'unsupportedVersion'
   | 'missingData'
   | 'invalidCalculators'
+  | 'invalidCart'
+  | 'invalidSavedCalculations'
   | 'invalidFavorites'
   | 'invalidRecent'
   | 'invalidTheme'
@@ -52,7 +61,7 @@ export interface UserDataExportRequest {
 }
 
 export type UserDataExportResult =
-  | { status: 'saved' }
+  | { status: 'saved'; filePath: string }
   | { status: 'cancelled' }
   | { status: 'error'; error: UserDataError }
 
@@ -91,6 +100,10 @@ function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
+function isBoughtMark(value: unknown): value is number | null {
+  return value === null || isNonNegativeNumber(value)
+}
+
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === 'string')
 }
@@ -116,6 +129,9 @@ function isCalculatorCard(value: unknown): value is UserDataCalculatorCard {
     if ('mode' in row && row.mode !== undefined && row.mode !== 'craft' && row.mode !== 'buy') {
       return false
     }
+    if ('bought' in row && row.bought !== undefined && !isBoughtMark(row.bought)) {
+      return false
+    }
   }
   if (!isPlainObject(value.prices)) return false
   for (const price of Object.values(value.prices)) {
@@ -126,6 +142,24 @@ function isCalculatorCard(value: unknown): value is UserDataCalculatorCard {
 
 function isCalculators(value: unknown): value is Record<string, UserDataCalculatorCard> {
   return isPlainObject(value) && Object.values(value).every(isCalculatorCard)
+}
+
+function isNumberRecord(value: unknown): value is Record<string, number> {
+  return isPlainObject(value) && Object.values(value).every(isNonNegativeNumber)
+}
+
+function isBoughtMarks(value: unknown): value is Record<string, number | null> {
+  return isPlainObject(value) && Object.values(value).every(isBoughtMark)
+}
+
+function isCartState(value: unknown): value is CartState {
+  return (
+    isPlainObject(value) &&
+    isNumberRecord(value.items) &&
+    isNumberRecord(value.have) &&
+    isNumberRecord(value.prices) &&
+    (value.bought === undefined || isBoughtMarks(value.bought))
+  )
 }
 
 function describeReceivedVersion(value: unknown): string {
@@ -189,6 +223,18 @@ export function parseUserDataFile(text: string): UserDataParseResult {
   if (!isCalculators(data.calculators)) {
     return { ok: false, error: { code: 'invalidCalculators' } }
   }
+  const cart = data.cart
+  if (cart !== undefined && !isCartState(cart)) {
+    return { ok: false, error: { code: 'invalidCart' } }
+  }
+  let savedCalculations: SavedCalculation[] | undefined
+  if (data.savedCalculations !== undefined) {
+    const normalized = normalizeSavedCalculations(data.savedCalculations)
+    if (!normalized) {
+      return { ok: false, error: { code: 'invalidSavedCalculations' } }
+    }
+    savedCalculations = normalized
+  }
   if (!isStringArray(data.favorites)) {
     return { ok: false, error: { code: 'invalidFavorites' } }
   }
@@ -206,6 +252,8 @@ export function parseUserDataFile(text: string): UserDataParseResult {
     ok: true,
     data: {
       calculators: data.calculators,
+      ...(cart !== undefined ? { cart } : {}),
+      ...(savedCalculations !== undefined ? { savedCalculations } : {}),
       favorites: data.favorites,
       recent: data.recent,
       theme: data.theme,
