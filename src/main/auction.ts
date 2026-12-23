@@ -7,6 +7,7 @@ import { mkdir, readFile, rename, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import {
   AUCTION_BASE_BACKOFF_MS,
+  AUCTION_CHART_HISTORY_LIMIT,
   AUCTION_DEMO_DOCS_URL,
   AUCTION_MAX_RETRIES,
   AUCTION_MIN_REQUEST_GAP_MS,
@@ -22,8 +23,12 @@ import {
   isAuctionRegion,
   parseOAuthTokenResponse,
   selectAuctionBuyoutPrice,
+  selectAuctionHistoryPoints,
   selectAuctionHistoryPrice,
   type AuctionError,
+  type AuctionHistoryResponse,
+  type AuctionHistoryResult,
+  type AuctionHistorySuccess,
   type AuctionKeyStorage,
   type AuctionPriceResponse,
   type AuctionPriceResult,
@@ -65,6 +70,11 @@ interface CachedPrice {
   expiresAt: number
 }
 
+interface CachedHistory {
+  result: AuctionHistorySuccess
+  expiresAt: number
+}
+
 let settings: LoadedSettings = {
   region: DEFAULT_AUCTION_REGION,
   demoMode: false,
@@ -76,6 +86,7 @@ let settingsLoaded = false
 let tokenCache: CachedToken | null = null
 let nextRequestAt = 0
 const priceCache = new Map<string, CachedPrice>()
+const historyCache = new Map<string, CachedHistory>()
 let operationChain: Promise<void> = Promise.resolve()
 
 function enqueueOperation<T>(task: () => Promise<T>): Promise<T> {
@@ -359,6 +370,20 @@ async function fetchItemPriceFromApi(
   }
 }
 
+async function fetchItemHistoryFromApi(
+  itemId: string,
+  region: AuctionRegion,
+  demoMode: boolean
+): Promise<AuctionHistoryResult> {
+  const base = auctionBaseUrl(demoMode)
+  const url = buildAuctionHistoryUrl(base, region, itemId, AUCTION_CHART_HISTORY_LIMIT)
+  const outcome = await authorizedGet(url)
+  if (!outcome.ok) return { ok: false, itemId, error: outcome.error }
+  const points = selectAuctionHistoryPoints(outcome.data, AUCTION_CHART_HISTORY_LIMIT)
+  if (points.length === 0) return { ok: false, itemId, error: { code: 'noData' } }
+  return { ok: true, itemId, region, points, fetchedAt: Date.now() }
+}
+
 function sanitizeItemIds(input: unknown): string[] {
   if (!isRecord(input) || !Array.isArray(input.itemIds)) return []
   const seen = new Set<string>()
@@ -446,6 +471,7 @@ async function handleSaveSettings(input: unknown): Promise<AuctionSettingsView> 
     settings = { region, demoMode, clientId, clientSecret, keyStorage }
     tokenCache = null
     priceCache.clear()
+    historyCache.clear()
     return settingsView()
   })
 }
@@ -496,6 +522,46 @@ async function handleFetchPrices(input: unknown): Promise<AuctionPriceResponse> 
   })
 }
 
+function sanitizeHistoryItemId(input: unknown): string | null {
+  if (!isRecord(input) || typeof input.itemId !== 'string') return null
+  const itemId = input.itemId.trim()
+  if (!itemId || itemId.length > 128) return null
+  return itemId
+}
+
+async function handleFetchHistory(input: unknown): Promise<AuctionHistoryResponse> {
+  return enqueueOperation(async () => {
+    await loadSettings()
+    const itemId = sanitizeHistoryItemId(input)
+    if (!itemId) {
+      return { result: { ok: false, itemId: '', error: { code: 'unknown' } } }
+    }
+    if (!settings.demoMode && (!settings.clientId || !settings.clientSecret)) {
+      return { result: { ok: false, itemId, error: { code: 'noKeys' } } }
+    }
+
+    const region = settings.region
+    const demoMode = settings.demoMode
+    const cacheKey = `${region}:${itemId}:${AUCTION_CHART_HISTORY_LIMIT}`
+    const now = Date.now()
+    const cached = historyCache.get(cacheKey)
+    if (cached && cached.expiresAt > now) {
+      return { result: cached.result }
+    }
+
+    let result: AuctionHistoryResult
+    try {
+      result = await fetchItemHistoryFromApi(itemId, region, demoMode)
+    } catch {
+      result = { ok: false, itemId, error: { code: 'unknown' } }
+    }
+    if (result.ok) {
+      historyCache.set(cacheKey, { result, expiresAt: now + AUCTION_PRICE_TTL_MS })
+    }
+    return { result }
+  })
+}
+
 let handlersRegistered = false
 
 export function registerAuctionHandlers(): void {
@@ -504,4 +570,5 @@ export function registerAuctionHandlers(): void {
   ipcMain.handle('auction:get-settings', () => handleGetSettings())
   ipcMain.handle('auction:save-settings', (_event, input: unknown) => handleSaveSettings(input))
   ipcMain.handle('auction:fetch-prices', (_event, input: unknown) => handleFetchPrices(input))
+  ipcMain.handle('auction:fetch-history', (_event, input: unknown) => handleFetchHistory(input))
 }

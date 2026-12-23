@@ -22,6 +22,7 @@ export const AUCTION_DOCS_URL = 'https://eapi.stalcraft.net/'
 export const AUCTION_REGISTRATION_URL = 'https://eapi.stalcraft.net/registration.html'
 
 export const AUCTION_HISTORY_LIMIT = 20
+export const AUCTION_CHART_HISTORY_LIMIT = 100
 export const AUCTION_LOTS_LIMIT = 200
 export const AUCTION_PRICE_TTL_MS = 10 * 60 * 1000
 export const AUCTION_MIN_REQUEST_GAP_MS = 350
@@ -82,6 +83,36 @@ export interface AuctionPriceResponse {
   results: AuctionPriceResult[]
 }
 
+/** Одна продажа для графика цены: время (мс) и цена за 1 шт. (₽). */
+export interface AuctionHistoryPoint {
+  time: number
+  price: number
+}
+
+export interface AuctionHistorySuccess {
+  ok: true
+  itemId: string
+  region: AuctionRegion
+  points: AuctionHistoryPoint[]
+  fetchedAt: number
+}
+
+export interface AuctionHistoryFailure {
+  ok: false
+  itemId: string
+  error: AuctionError
+}
+
+export type AuctionHistoryResult = AuctionHistorySuccess | AuctionHistoryFailure
+
+export interface AuctionHistoryRequest {
+  itemId: string
+}
+
+export interface AuctionHistoryResponse {
+  result: AuctionHistoryResult
+}
+
 export type AuctionKeyStorage = 'encrypted' | 'plaintext' | 'none'
 
 export interface AuctionSettingsView {
@@ -105,6 +136,7 @@ export interface AuctionApi {
   getAuctionSettings(): Promise<AuctionSettingsView>
   saveAuctionSettings(input: AuctionSettingsInput): Promise<AuctionSettingsView>
   fetchAuctionPrices(request: AuctionPriceRequest): Promise<AuctionPriceResponse>
+  fetchAuctionHistory(request: AuctionHistoryRequest): Promise<AuctionHistoryResponse>
 }
 
 export function auctionBaseUrl(demoMode: boolean): string {
@@ -114,11 +146,14 @@ export function auctionBaseUrl(demoMode: boolean): string {
 export function buildAuctionHistoryUrl(
   baseUrl: string,
   region: AuctionRegion,
-  itemId: string
+  itemId: string,
+  limit: number = AUCTION_HISTORY_LIMIT
 ): string {
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : AUCTION_HISTORY_LIMIT
   return `${baseUrl}/${encodeURIComponent(region)}/auction/${encodeURIComponent(
     itemId
-  )}/history?limit=${AUCTION_HISTORY_LIMIT}&additional=true`
+  )}/history?limit=${safeLimit}&additional=true`
 }
 
 export function buildAuctionLotsUrl(
@@ -269,6 +304,41 @@ export function selectAuctionHistoryPrice(
     prices.length % 2 === 1 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2
   const rounded = Math.max(1, Math.round(median))
   return { price: rounded, salesCount: prices.length }
+}
+
+/**
+ * Последние продажи для графика цены: до limit записей (по умолчанию 100),
+ * цена за 1 шт., хронологический порядок (от старых к новым).
+ */
+export function selectAuctionHistoryPoints(
+  payload: unknown,
+  limit: number = AUCTION_CHART_HISTORY_LIMIT
+): AuctionHistoryPoint[] {
+  if (!isRecord(payload) || !Array.isArray(payload.prices)) return []
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0
+      ? Math.min(Math.floor(limit), AUCTION_CHART_HISTORY_LIMIT)
+      : AUCTION_CHART_HISTORY_LIMIT
+  const candidates: { unitPrice: number; time: number; index: number }[] = []
+  payload.prices.forEach((entry, index) => {
+    if (!isRecord(entry)) return
+    if (!isBaseAuctionAdditional(entry.additional)) return
+    const amount = toPositiveFiniteNumber(entry.amount)
+    const price = toPositiveFiniteNumber(entry.price)
+    if (amount === null || price === null) return
+    if (!Number.isInteger(amount)) return
+    const unitPrice = price / amount
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) return
+    candidates.push({ unitPrice, time: parseTimeMs(entry.time) ?? 0, index })
+  })
+  if (candidates.length === 0) return []
+  // Свежие продажи первыми; при равных/неизвестных временах сохраняем порядок ответа.
+  candidates.sort((a, b) => b.time - a.time || a.index - b.index)
+  const recent = candidates.slice(0, safeLimit).reverse()
+  return recent.map((entry) => ({
+    time: entry.time,
+    price: Math.max(1, Math.round(entry.unitPrice)),
+  }))
 }
 
 /**

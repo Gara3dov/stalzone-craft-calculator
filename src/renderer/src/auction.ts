@@ -1,9 +1,12 @@
-import type {
-  AuctionError,
-  AuctionErrorCode,
-  AuctionPriceFailure,
-  AuctionPriceResult,
-  AuctionPriceSuccess,
+import {
+  isAuctionRegion,
+  type AuctionError,
+  type AuctionErrorCode,
+  type AuctionHistoryPoint,
+  type AuctionHistoryResult,
+  type AuctionPriceFailure,
+  type AuctionPriceResult,
+  type AuctionPriceSuccess,
 } from '../../shared/auction'
 import { itemById } from './data'
 import type { I18n } from './i18n'
@@ -118,4 +121,65 @@ export async function fetchAuctionPricesForIds(
   })
 
   return { prices, message: messages.join(' · ') }
+}
+
+/** История продаж для графика цены; ошибки не пробрасываются в UI. */
+export async function requestAuctionHistory(itemId: string): Promise<AuctionHistoryResult> {
+  const clean = typeof itemId === 'string' ? itemId.trim() : ''
+  const fail = (code: AuctionErrorCode): AuctionHistoryResult => ({
+    ok: false,
+    itemId: clean,
+    error: { code },
+  })
+  if (!clean) return fail('unknown')
+
+  try {
+    const api = window.api
+    if (!api?.fetchAuctionHistory) return fail('unknown')
+    const response = await api.fetchAuctionHistory({ itemId: clean })
+    const result = response?.result
+    if (!result) return fail('unknown')
+
+    if (result.ok === true) {
+      const points: AuctionHistoryPoint[] = Array.isArray(result.points)
+        ? result.points
+            .filter(
+              (point): point is AuctionHistoryPoint =>
+                !!point &&
+                typeof point.price === 'number' &&
+                Number.isFinite(point.price) &&
+                point.price > 0 &&
+                typeof point.time === 'number' &&
+                Number.isFinite(point.time)
+            )
+            .map((point) => ({ time: point.time, price: point.price }))
+        : []
+      if (points.length === 0) return fail('noData')
+      if (
+        typeof result.itemId !== 'string' ||
+        !isAuctionRegion(result.region) ||
+        typeof result.fetchedAt !== 'number' ||
+        !Number.isFinite(result.fetchedAt)
+      ) {
+        return fail('unknown')
+      }
+      return {
+        ok: true,
+        itemId: result.itemId,
+        region: result.region,
+        points,
+        fetchedAt: result.fetchedAt,
+      }
+    }
+
+    const error: AuctionError =
+      result.error && typeof result.error.code === 'string' ? result.error : { code: 'unknown' }
+    return {
+      ok: false,
+      itemId: typeof result.itemId === 'string' && result.itemId ? result.itemId : clean,
+      error,
+    }
+  } catch {
+    return fail('unknown')
+  }
 }

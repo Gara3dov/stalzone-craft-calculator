@@ -23,7 +23,13 @@ import {
 } from '../../shared/craftCalculator'
 import {
   calculateCart,
+  changeCartPositionCrafts,
+  createCartPosition,
   EMPTY_CART_STATE,
+  normalizeCartState,
+  quickAddCartPosition,
+  removeCartPosition,
+  upsertCartPosition,
   type CartState,
 } from '../../shared/cartCalculator'
 import {
@@ -40,6 +46,14 @@ import {
   type SavedCalculatorCard,
 } from '../../shared/savedCalculations'
 import { GAME_VERSION } from '../../shared/appInfo'
+import {
+  DEFAULT_UI_SCALE,
+  normalizeUiDensity,
+  normalizeUiScale,
+  stepUiScale,
+  type UiDensity,
+  type UiScale,
+} from '../../shared/uiPreferences'
 import { getItemDetails } from '../../shared/itemDetails'
 import { getIngredientUsages } from '../../shared/ingredientUsage'
 import {
@@ -58,6 +72,7 @@ import { CraftCalculator, CraftNeedsCard } from './components/CraftCalculator'
 import { HelpView, type HelpFocus, type HelpSectionId } from './components/HelpView'
 import { ItemIcon } from './components/ItemIcon'
 import { NamePromptDialog } from './components/NamePromptDialog'
+import { ProfitableCraftsView } from './components/ProfitableCraftsView'
 import { SavedCalculationsView } from './components/SavedCalculationsView'
 import { SettingsView } from './components/SettingsView'
 import { UpdateNotice } from './components/UpdateNotice'
@@ -69,9 +84,26 @@ import {
 } from '../../shared/userData'
 import type { Language, Recipe } from '../../shared/types'
 
-type View = 'skills' | 'skill' | 'calculator' | 'cart' | 'saved' | 'settings' | 'help'
+type View =
+  | 'skills'
+  | 'skill'
+  | 'calculator'
+  | 'profitable'
+  | 'cart'
+  | 'saved'
+  | 'settings'
+  | 'help'
 
-const VIEWS: View[] = ['skills', 'skill', 'calculator', 'cart', 'saved', 'settings', 'help']
+const VIEWS: View[] = [
+  'skills',
+  'skill',
+  'calculator',
+  'profitable',
+  'cart',
+  'saved',
+  'settings',
+  'help',
+]
 
 interface SavedSession {
   view: View
@@ -108,6 +140,7 @@ type NameDialogState =
   | { mode: 'rename'; id: string }
 
 type SavedNotice = 'saved' | 'renamed' | 'deleted' | 'restored' | 'missing-item'
+type CartNotice = 'added' | 'updated' | 'reset'
 
 interface StoredCalculatorCard extends CalculatorState {
   qty?: number
@@ -116,12 +149,49 @@ interface StoredCalculatorCard extends CalculatorState {
 
 type StoredCalculators = Record<string, StoredCalculatorCard>
 
+type UndoSnapshot =
+  | {
+      kind: 'calculator-reset'
+      cardId: string
+      card: StoredCalculatorCard | null
+      marks: Record<string, AuctionMark> | null
+    }
+  | {
+      kind: 'cart-clear'
+      cart: CartState
+      marks: Record<string, AuctionMark>
+    }
+  | {
+      kind: 'saved-delete'
+      savedCalculations: SavedCalculation[]
+    }
+
+function cloneAuctionMarksRecord(
+  marks: Record<string, AuctionMark>
+): Record<string, AuctionMark> {
+  const result: Record<string, AuctionMark> = {}
+  for (const [itemId, mark] of Object.entries(marks)) {
+    result[itemId] = { price: mark.price, at: mark.at }
+  }
+  return result
+}
+
+function cloneSavedCalculationsSnapshot(list: SavedCalculation[]): SavedCalculation[] {
+  return list.map((entry) =>
+    entry.kind === 'cart'
+      ? { ...entry, cart: cloneCartState(entry.cart) }
+      : { ...entry, card: cloneSavedCalculatorCard(entry.card) }
+  )
+}
+
 const CALC_STORAGE_KEY = 'stalzone-craft-calculator.v1'
 const CART_STORAGE_KEY = 'stalzone-craft-calculator.cart.v1'
 const FAVORITES_STORAGE_KEY = 'stalzone-craft-calculator.favorites.v1'
 const RECENT_STORAGE_KEY = 'stalzone-craft-calculator.recent.v1'
 const THEME_STORAGE_KEY = 'stalzone-craft-calculator.theme.v1'
 const LANGUAGE_STORAGE_KEY = 'stalzone-craft-calculator.language.v1'
+const UI_SCALE_STORAGE_KEY = 'stalzone-craft-calculator.ui-scale.v1'
+const UI_DENSITY_STORAGE_KEY = 'stalzone-craft-calculator.ui-density.v1'
 const AUCTION_MARKS_STORAGE_KEY = 'stalzone-craft-calculator.auction-marks.v1'
 const SESSION_STORAGE_KEY = 'stalzone-craft-calculator.session.v1'
 const SAVED_CALCULATIONS_STORAGE_KEY = 'stalzone-craft-calculator.saved-calculations.v1'
@@ -224,8 +294,48 @@ function applyTheme(theme: Theme): void {
   }
 }
 
+function loadUiScale(): UiScale {
+  try {
+    if (typeof window === 'undefined') return DEFAULT_UI_SCALE
+    return normalizeUiScale(window.localStorage.getItem(UI_SCALE_STORAGE_KEY))
+  } catch {
+    return DEFAULT_UI_SCALE
+  }
+}
+
+function loadUiDensity(): UiDensity {
+  try {
+    if (typeof window === 'undefined') return 'normal'
+    return normalizeUiDensity(window.localStorage.getItem(UI_DENSITY_STORAGE_KEY))
+  } catch {
+    return 'normal'
+  }
+}
+
+function applyUiScale(scale: UiScale): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.uiScale = String(scale)
+  }
+  if (typeof window === 'undefined' || !window.api?.setUiScale) return
+  try {
+    void window.api.setUiScale(scale).catch(() => undefined)
+  } catch {
+    // IPC недоступен; интерфейс продолжает работать без масштабирования.
+  }
+}
+
+function applyUiDensity(density: UiDensity): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.density = density
+  }
+}
+
 const INITIAL_THEME = loadTheme()
 applyTheme(INITIAL_THEME)
+const INITIAL_UI_SCALE = loadUiScale()
+const INITIAL_UI_DENSITY = loadUiDensity()
+applyUiScale(INITIAL_UI_SCALE)
+applyUiDensity(INITIAL_UI_DENSITY)
 
 function describeDataError(error: UserDataError, i18n: I18n): string {
   const { t } = i18n
@@ -345,51 +455,22 @@ function loadSavedCalculations(): SavedCalculation[] {
   }
 }
 
-function sanitizeCartNumbers(raw: unknown, allowZero: boolean): Record<string, number> {
-  const result: Record<string, number> = {}
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!itemById.has(key)) continue
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
-    const normalized = Math.floor(value)
-    if (!allowZero && normalized <= 0) continue
-    result[key] = normalized
-  }
-  return result
+interface LoadedCart {
+  cart: CartState
+  reset: boolean
 }
 
-function sanitizeCartBought(raw: unknown): Record<string, number | null> {
-  const result: Record<string, number | null> = {}
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return result
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!itemById.has(key)) continue
-    if (value === null) {
-      result[key] = null
-      continue
-    }
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
-    result[key] = Math.floor(value)
-  }
-  return result
-}
-
-function loadCart(): CartState {
-  const empty: CartState = { items: {}, have: {}, prices: {}, bought: {} }
+function loadCart(): LoadedCart {
+  const empty: CartState = { positions: {}, have: {}, prices: {}, bought: {} }
   try {
-    if (typeof window === 'undefined') return empty
+    if (typeof window === 'undefined') return { cart: empty, reset: false }
     const raw = window.localStorage.getItem(CART_STORAGE_KEY)
-    if (!raw) return empty
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
-    const record = parsed as Record<string, unknown>
-    return {
-      items: sanitizeCartNumbers(record.items, false),
-      have: sanitizeCartNumbers(record.have, true),
-      prices: sanitizeCartNumbers(record.prices, true),
-      bought: sanitizeCartBought(record.bought),
-    }
+    if (!raw) return { cart: empty, reset: false }
+    const normalized = normalizeCartState(JSON.parse(raw) as unknown)
+    if (!normalized) return { cart: empty, reset: true }
+    return { cart: normalized, reset: false }
   } catch {
-    return empty
+    return { cart: empty, reset: true }
   }
 }
 
@@ -457,6 +538,7 @@ function CraftTreeView({
 
 function App(): React.JSX.Element {
   const [initialSession] = useState<SavedSession>(loadSession)
+  const [initialCart] = useState<LoadedCart>(loadCart)
   const [view, setView] = useState<View>(initialSession.view)
   const [activeSkillId, setActiveSkillId] = useState(initialSession.activeSkillId)
   const [query, setQuery] = useState('')
@@ -469,12 +551,15 @@ function App(): React.JSX.Element {
   const pendingSearchFocus = useRef(false)
   const [selectedId, setSelectedId] = useState(initialSession.selectedId)
   const [calculatorCards, setCalculatorCards] = useState<StoredCalculators>(loadCalculators)
-  const [cart, setCart] = useState<CartState>(loadCart)
+  const [cart, setCart] = useState<CartState>(initialCart.cart)
   const [savedCalculations, setSavedCalculations] =
     useState<SavedCalculation[]>(loadSavedCalculations)
   const [nameDialog, setNameDialog] = useState<NameDialogState | null>(null)
   const [savedNotice, setSavedNotice] = useState<SavedNotice | null>(null)
-  const [cartNotice, setCartNotice] = useState(0)
+  const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null)
+  const [cartNotice, setCartNotice] = useState<CartNotice | null>(
+    initialCart.reset ? 'reset' : null
+  )
   const [auctionMarks, setAuctionMarks] = useState<AuctionMarksState>(loadAuctionMarks)
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadItemIds(FAVORITES_STORAGE_KEY))
   const [recentIds, setRecentIds] = useState<string[]>(() =>
@@ -482,6 +567,8 @@ function App(): React.JSX.Element {
   )
   const [theme, setTheme] = useState<Theme>(INITIAL_THEME)
   const [language, setLanguage] = useState<Language>(loadLanguage)
+  const [uiScale, setUiScale] = useState<UiScale>(INITIAL_UI_SCALE)
+  const [uiDensity, setUiDensity] = useState<UiDensity>(INITIAL_UI_DENSITY)
   const [appVersion, setAppVersion] = useState('')
   const [dataBusy, setDataBusy] = useState<'export' | 'import' | null>(null)
   const [dataNotice, setDataNotice] = useState<DataNotice | null>(null)
@@ -653,12 +740,9 @@ function App(): React.JSX.Element {
       recipe ? calculateCraftCalculator(selectedId, needed ?? 0, recipes, calcState) : null,
     [recipe, selectedId, needed, recipes, calcState]
   )
-  const cartSummary = useMemo(
-    () => calculateCart(cart.items, cart.have, cart.prices, recipes),
-    [cart, recipes]
-  )
-  const cartPositionCount = Object.keys(cart.items).filter(
-    (itemId) => (cart.items[itemId] ?? 0) > 0
+  const cartSummary = useMemo(() => calculateCart(cart, recipes), [cart, recipes])
+  const cartPositionCount = Object.keys(cart.positions).filter(
+    (itemId) => (cart.positions[itemId]?.crafts ?? 0) > 0
   ).length
 
   useEffect(() => {
@@ -683,6 +767,33 @@ function App(): React.JSX.Element {
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowRight') {
         event.preventDefault()
         goForward()
+        return
+      }
+      const hasScaleModifier = (event.ctrlKey || event.metaKey) && !event.altKey
+      const isScaleUp =
+        hasScaleModifier &&
+        (event.code === 'Equal' ||
+          event.code === 'NumpadAdd' ||
+          event.key === '=' ||
+          event.key === '+')
+      const isScaleDown =
+        hasScaleModifier &&
+        (event.code === 'Minus' ||
+          event.code === 'NumpadSubtract' ||
+          event.key === '-' ||
+          event.key === '_')
+      const isScaleReset =
+        hasScaleModifier &&
+        (event.code === 'Digit0' || event.code === 'Numpad0' || event.key === '0')
+      if (isScaleUp || isScaleDown || isScaleReset) {
+        event.preventDefault()
+        if (isScaleUp) {
+          setUiScale((current) => stepUiScale(current, 1))
+        } else if (isScaleDown) {
+          setUiScale((current) => stepUiScale(current, -1))
+        } else {
+          setUiScale(DEFAULT_UI_SCALE)
+        }
         return
       }
       const target = event.target
@@ -715,8 +826,9 @@ function App(): React.JSX.Element {
       }
       if (event.key === 'Escape') {
         setDataNotice(null)
-        setCartNotice(0)
+        setCartNotice(null)
         setSavedNotice(null)
+        setUndoSnapshot(null)
       }
     }
     const handleMouseButton = (event: MouseEvent): void => {
@@ -754,7 +866,10 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     if (!cartNotice) return
-    const timer = window.setTimeout(() => setCartNotice(0), 1800)
+    const timer = window.setTimeout(
+      () => setCartNotice(null),
+      cartNotice === 'reset' ? 3200 : 1800
+    )
     return () => window.clearTimeout(timer)
   }, [cartNotice])
 
@@ -763,6 +878,12 @@ function App(): React.JSX.Element {
     const timer = window.setTimeout(() => setSavedNotice(null), 2600)
     return () => window.clearTimeout(timer)
   }, [savedNotice])
+
+  useEffect(() => {
+    if (!undoSnapshot) return
+    const timer = window.setTimeout(() => setUndoSnapshot(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [undoSnapshot])
 
   useEffect(() => {
     if (!dataNotice) return
@@ -840,6 +961,24 @@ function App(): React.JSX.Element {
       // localStorage can be unavailable; theme still applies in memory.
     }
   }, [theme])
+
+  useEffect(() => {
+    applyUiScale(uiScale)
+    try {
+      window.localStorage.setItem(UI_SCALE_STORAGE_KEY, String(uiScale))
+    } catch {
+      // localStorage can be unavailable; scale still applies in memory.
+    }
+  }, [uiScale])
+
+  useEffect(() => {
+    applyUiDensity(uiDensity)
+    try {
+      window.localStorage.setItem(UI_DENSITY_STORAGE_KEY, uiDensity)
+    } catch {
+      // localStorage can be unavailable; density still applies in memory.
+    }
+  }, [uiDensity])
 
   useEffect(() => {
     void window.api
@@ -936,6 +1075,15 @@ function App(): React.JSX.Element {
   }
 
   const handleReset = (): void => {
+    const cardId = selectedId
+    const existingCard = calculatorCards[cardId]
+    const existingMarks = auctionMarks.calculators[cardId]
+    setUndoSnapshot({
+      kind: 'calculator-reset',
+      cardId,
+      card: existingCard ? cloneSavedCalculatorCard(existingCard) : null,
+      marks: existingMarks ? cloneAuctionMarksRecord(existingMarks) : null,
+    })
     updateCurrentCard((current) => ({
       qty: recipe?.outputQty ?? 1,
       rows: {},
@@ -984,36 +1132,42 @@ function App(): React.JSX.Element {
     setAuctionMarks({ calculators: {}, cart: {} })
   }
 
-  const handleAddToCart = (itemId: string, crafts: number): void => {
+  const handleSaveToCart = (itemId: string, crafts: number): void => {
     if (!Number.isFinite(crafts) || crafts < 1) return
-    const amount = Math.floor(crafts)
-    if (amount <= 0) return
-    setCart((current) => ({
-      ...current,
-      items: { ...current.items, [itemId]: (current.items[itemId] ?? 0) + amount },
-    }))
-    setCartNotice((value) => value + 1)
+    const recipe = findRecipe(itemId, recipes)
+    const card = calculatorCards[itemId]
+    const neededPieces = card?.qty ?? Math.floor(crafts) * (recipe?.outputQty ?? 1)
+    const state = card ? { rows: card.rows, prices: card.prices } : EMPTY_CALC_STATE
+    const position = createCartPosition(itemId, recipe, neededPieces, state)
+    if (!position) return
+    const existed = !!cart.positions[itemId]
+    setCart((current) => upsertCartPosition(current, position))
+    setCartNotice(existed ? 'updated' : 'added')
+  }
+
+  const handleQuickAddToCart = (itemId: string): void => {
+    if (!findRecipe(itemId, recipes)) return
+    setCart((current) =>
+      quickAddCartPosition(current, itemId, recipes, calculatorCards[itemId] ?? null)
+    )
+    setCartNotice('added')
   }
 
   const handleCartCraftsChange = (itemId: string, crafts: number | undefined): void => {
-    setCart((current) => {
-      const items = { ...current.items }
-      if (crafts === undefined || crafts <= 0) delete items[itemId]
-      else items[itemId] = crafts
-      return { ...current, items }
-    })
+    setCart((current) => changeCartPositionCrafts(current, itemId, crafts, recipes))
   }
 
   const handleCartRemove = (itemId: string): void => {
-    setCart((current) => {
-      const items = { ...current.items }
-      delete items[itemId]
-      return { ...current, items }
-    })
+    setCart((current) => removeCartPosition(current, itemId))
   }
 
   const handleCartClear = (): void => {
-    setCart({ items: {}, have: {}, prices: {}, bought: {} })
+    setUndoSnapshot({
+      kind: 'cart-clear',
+      cart: cloneCartState(cart),
+      marks: cloneAuctionMarksRecord(auctionMarks.cart),
+    })
+    setCart({ positions: {}, have: {}, prices: {}, bought: {} })
     setAuctionMarks((current) => {
       if (Object.keys(current.cart).length === 0) return current
       return { ...current, cart: {} }
@@ -1167,8 +1321,40 @@ function App(): React.JSX.Element {
   const handleDeleteSavedCalculation = (id: string): void => {
     const next = removeSavedCalculation(savedCalculations, id)
     if (next === savedCalculations) return
+    setUndoSnapshot({
+      kind: 'saved-delete',
+      savedCalculations: cloneSavedCalculationsSnapshot(savedCalculations),
+    })
     setSavedCalculations(next)
-    setSavedNotice('deleted')
+  }
+
+  const handleUndo = (): void => {
+    const snapshot = undoSnapshot
+    if (!snapshot) return
+    if (snapshot.kind === 'calculator-reset') {
+      const { cardId } = snapshot
+      setCalculatorCards((current) => {
+        const next = { ...current }
+        if (snapshot.card) next[cardId] = cloneSavedCalculatorCard(snapshot.card)
+        else delete next[cardId]
+        return next
+      })
+      setAuctionMarks((current) => {
+        const calculators = { ...current.calculators }
+        if (snapshot.marks) calculators[cardId] = cloneAuctionMarksRecord(snapshot.marks)
+        else delete calculators[cardId]
+        return { ...current, calculators }
+      })
+    } else if (snapshot.kind === 'cart-clear') {
+      setCart(cloneCartState(snapshot.cart))
+      setAuctionMarks((current) => ({
+        ...current,
+        cart: cloneAuctionMarksRecord(snapshot.marks),
+      }))
+    } else {
+      setSavedCalculations(cloneSavedCalculationsSnapshot(snapshot.savedCalculations))
+    }
+    setUndoSnapshot(null)
   }
 
   const showDataError = async (title: string, message: string): Promise<void> => {
@@ -1243,7 +1429,7 @@ function App(): React.JSX.Element {
         setAuctionMarks({ calculators: {}, cart: {} })
         const itemIds = new Set([
           ...Object.keys(imported.calculators),
-          ...Object.keys(imported.cart?.items ?? {}),
+          ...Object.keys(imported.cart?.positions ?? {}),
           ...imported.favorites,
           ...imported.recent,
         ])
@@ -1451,6 +1637,13 @@ function App(): React.JSX.Element {
               </button>
               <button
                 type="button"
+                className={view === 'profitable' ? 'tab active' : 'tab'}
+                onClick={() => navigate({ view: 'profitable' })}
+              >
+                {t.navProfitable}
+              </button>
+              <button
+                type="button"
                 className={view === 'cart' ? 'tab active' : 'tab'}
                 onClick={() => navigate({ view: 'cart' })}
               >
@@ -1635,7 +1828,7 @@ function App(): React.JSX.Element {
                           onClick={() => openCraft(craft)}
                           onAddToCart={
                             recipeByOutput.has(craft.output)
-                              ? () => handleAddToCart(craft.output, 1)
+                              ? () => handleQuickAddToCart(craft.output)
                               : undefined
                           }
                         >
@@ -1845,7 +2038,7 @@ function App(): React.JSX.Element {
                         onToggleFavorite={() => toggleFavorite(item.id)}
                         onAddToCart={
                           recipeByOutput.has(item.id)
-                            ? () => handleAddToCart(item.id, 1)
+                            ? () => handleQuickAddToCart(item.id)
                             : undefined
                         }
                       >
@@ -1924,7 +2117,7 @@ function App(): React.JSX.Element {
                                   onClick={() => openItem(usage.itemId)}
                                   onAddToCart={
                                     recipeByOutput.has(usage.itemId)
-                                      ? () => handleAddToCart(usage.itemId, 1)
+                                      ? () => handleQuickAddToCart(usage.itemId)
                                       : undefined
                                   }
                                 >
@@ -2004,7 +2197,8 @@ function App(): React.JSX.Element {
                         result={calcResult}
                         needed={needed}
                         onNeededChange={handleNeededChange}
-                        onAddToCart={(crafts) => handleAddToCart(selectedId, crafts)}
+                        onAddToCart={(crafts) => handleSaveToCart(selectedId, crafts)}
+                        inCart={!!cart.positions[selectedId]}
                         state={calcState}
                         salePrice={currentCard?.salePrice}
                         onSalePriceChange={handleSalePriceChange}
@@ -2061,6 +2255,30 @@ function App(): React.JSX.Element {
           </section>
         )}
 
+        {view === 'profitable' && (
+          <section className="screen">
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">{t.profitableEyebrow}</span>
+                <h2>{t.profitableHeading}</h2>
+              </div>
+            </div>
+            <div className="content">
+              <ProfitableCraftsView
+                items={items}
+                recipes={recipes}
+                subcategoryOptions={subcategoryOptions}
+                rankOptions={rankOptions}
+                itemById={itemById}
+                iconById={iconById}
+                onOpenItem={openItem}
+                onOpenSettings={() => navigate({ view: 'settings' })}
+                onOpenAuctionHelp={() => openHelp('auction')}
+              />
+            </div>
+          </section>
+        )}
+
         {view === 'saved' && (
           <section className="screen">
             <div className="section-heading">
@@ -2093,6 +2311,10 @@ function App(): React.JSX.Element {
             </div>
             <div className="content">
               <SettingsView
+                uiScale={uiScale}
+                uiDensity={uiDensity}
+                onChangeUiScale={setUiScale}
+                onChangeUiDensity={setUiDensity}
                 onSaved={handleAuctionSettingsSaved}
                 onOpenHelp={() => openHelp('auction')}
               />
@@ -2126,14 +2348,26 @@ function App(): React.JSX.Element {
             : i18n.format(t.dataImportedResult, { items: i18n.items(dataNotice.count) })}
         </div>
       )}
-      {cartNotice > 0 && (
+      {cartNotice && (
         <div className="cart-toast" role="status" aria-live="polite">
-          {t.addedToCart}
+          {cartNotice === 'added'
+            ? t.addedToCart
+            : cartNotice === 'updated'
+              ? t.updatedInCart
+              : t.cartOldFormatReset}
         </div>
       )}
       {savedNotice && (
         <div className="data-toast saved-toast" role="status" aria-live="polite">
           {savedNoticeText}
+        </div>
+      )}
+      {undoSnapshot && (
+        <div className="undo-toast" role="status" aria-live="polite">
+          <span>{t.undoResetNotice}</span>{' '}
+          <button type="button" className="undo-toast-button" onClick={handleUndo}>
+            {t.undoAction}
+          </button>
         </div>
       )}
       {nameDialog && savedDialogContent && (

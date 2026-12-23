@@ -24,6 +24,7 @@ import { useI18n } from '../i18n'
 import { Chip } from './Chip'
 import { CopyListButton } from './CopyListButton'
 import { ItemIcon } from './ItemIcon'
+import { PriceHistoryPanel } from './PriceHistoryPanel'
 
 interface CraftCalculatorProps {
   itemId: string
@@ -32,6 +33,7 @@ interface CraftCalculatorProps {
   needed: number | undefined
   onNeededChange: (needed: number | undefined) => void
   onAddToCart: (crafts: number) => void
+  inCart?: boolean
   state: CalculatorState
   onRowChange: (path: string, patch: Partial<CalculatorRowState>) => void
   onPriceChange: (itemId: string, price: number | undefined) => void
@@ -173,6 +175,7 @@ function CalcRowView({
   const showToggle = row.craftable && row.buy > 0
   const showBought = row.buy > 0 || bought
   const mark = auctionMarks[row.itemId]
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   const setMode = (mode: CalculatorMode): void => {
     onRowChange(row.path, { mode })
@@ -262,6 +265,14 @@ function CalcRowView({
           >
             {t.auctionFromButton}
           </button>
+          <button
+            type="button"
+            className="price-history-toggle"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((open) => !open)}
+          >
+            {t.priceHistoryButton}
+          </button>
           {mark && row.price === mark.price && (
             <span className="auction-mark">
               {format(t.auctionMark, { time: formatAuctionTime(mark.at) })}
@@ -286,6 +297,8 @@ function CalcRowView({
           </div>
         )}
       </div>
+
+      {historyOpen && <PriceHistoryPanel itemId={row.itemId} currentPrice={row.price} />}
 
       {row.subBlock && (
         <div className="calc-nested">
@@ -375,6 +388,7 @@ export function CraftCalculator({
   needed,
   onNeededChange,
   onAddToCart,
+  inCart = false,
   state,
   onRowChange,
   onPriceChange,
@@ -475,7 +489,7 @@ export function CraftCalculator({
               if (crafts !== undefined && crafts > 0) onAddToCart(crafts)
             }}
           >
-            {t.addToCartButton}
+            {inCart ? t.updateCartButton : t.addToCartButton}
           </button>
         </div>
 

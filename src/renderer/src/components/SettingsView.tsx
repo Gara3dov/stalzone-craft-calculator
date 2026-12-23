@@ -6,15 +6,31 @@ import {
   type AuctionRegion,
   type AuctionSettingsView,
 } from '../../../shared/auction'
+import {
+  UI_SCALE_VALUES,
+  type UiDensity,
+  type UiScale,
+} from '../../../shared/uiPreferences'
 import { useI18n } from '../i18n'
 import { UpdatesSettings } from './UpdatesSettings'
 
 interface SettingsViewProps {
+  uiScale: UiScale
+  uiDensity: UiDensity
+  onChangeUiScale: (scale: UiScale) => void
+  onChangeUiDensity: (density: UiDensity) => void
   onSaved?: () => void
   onOpenHelp?: () => void
 }
 
-export function SettingsView({ onSaved, onOpenHelp }: SettingsViewProps): React.JSX.Element {
+export function SettingsView({
+  uiScale,
+  uiDensity,
+  onChangeUiScale,
+  onChangeUiDensity,
+  onSaved,
+  onOpenHelp,
+}: SettingsViewProps): React.JSX.Element {
   const i18n = useI18n()
   const { t } = i18n
   const [settings, setSettings] = useState<AuctionSettingsView | null>(null)
@@ -114,6 +130,63 @@ export function SettingsView({ onSaved, onOpenHelp }: SettingsViewProps): React.
 
   return (
     <>
+      <article className="card settings-card">
+        <div className="settings-header">
+          <h3>{t.interfaceSectionTitle}</h3>
+        </div>
+        <div className="settings-row">
+          <div className="settings-field">
+            <span>{t.interfaceScaleLabel}</span>
+            <div
+              className="settings-options"
+              role="group"
+              aria-label={t.interfaceScaleAria}
+            >
+              {UI_SCALE_VALUES.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={value === uiScale ? 'settings-option active' : 'settings-option'}
+                  aria-pressed={value === uiScale}
+                  onClick={() => onChangeUiScale(value)}
+                >
+                  {value}%
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-field">
+            <span>{t.interfaceDensityLabel}</span>
+            <div
+              className="settings-options"
+              role="group"
+              aria-label={t.interfaceDensityAria}
+            >
+              <button
+                type="button"
+                className={
+                  uiDensity === 'normal' ? 'settings-option active' : 'settings-option'
+                }
+                aria-pressed={uiDensity === 'normal'}
+                onClick={() => onChangeUiDensity('normal')}
+              >
+                {t.interfaceDensityNormal}
+              </button>
+              <button
+                type="button"
+                className={
+                  uiDensity === 'compact' ? 'settings-option active' : 'settings-option'
+                }
+                aria-pressed={uiDensity === 'compact'}
+                onClick={() => onChangeUiDensity('compact')}
+              >
+                {t.interfaceDensityCompact}
+              </button>
+            </div>
+          </div>
+        </div>
+        <p className="settings-note">{t.interfaceHotkeysHint}</p>
+      </article>
       <article className="card settings-card">
         <div className="settings-header">
         <h3>{t.auctionSectionTitle}</h3>

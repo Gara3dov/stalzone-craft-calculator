@@ -13,6 +13,7 @@ import { Chip } from './Chip'
 import { CopyListButton } from './CopyListButton'
 import { IntegerField, formatCalcNumber } from './CraftCalculator'
 import { ItemIcon } from './ItemIcon'
+import { PriceHistoryPanel } from './PriceHistoryPanel'
 
 interface CartViewProps {
   cart: CartState
@@ -49,6 +50,7 @@ export function CartView({
   const { t, format, itemName, crafts: pluralCrafts, language } = i18n
   const [auctionBusy, setAuctionBusy] = useState(false)
   const [auctionMessage, setAuctionMessage] = useState('')
+  const [historyOpenIds, setHistoryOpenIds] = useState<Record<string, boolean>>({})
   useEffect(() => {
     if (!auctionMessage) return
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -57,18 +59,24 @@ export function CartView({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [auctionMessage])
-  const positionIds = Object.keys(cart.items).filter((itemId) => (cart.items[itemId] ?? 0) > 0)
+  const positionIds = Object.keys(cart.positions).filter(
+    (itemId) => (cart.positions[itemId]?.crafts ?? 0) > 0
+  )
   const namedRows = summary.rows.map((row) => ({
     row,
     name: itemName(itemById.get(row.itemId), row.itemId),
   }))
   namedRows.sort((a, b) => a.name.localeCompare(b.name, language))
   const missingRows = namedRows.filter(
-    ({ row }: { row: CartResourceRow }) => row.buy > 0 && row.price === undefined
+    ({ row }: { row: CartResourceRow }) =>
+      !row.readOnly && row.buy > 0 && row.price === undefined
   )
   const copyCount = namedRows.filter(({ row }: { row: CartResourceRow }) => row.buy > 0).length
   const emptyAuctionIds = namedRows
-    .filter(({ row }: { row: CartResourceRow }) => row.buy > 0 && row.price === undefined)
+    .filter(
+      ({ row }: { row: CartResourceRow }) =>
+        !row.readOnly && row.buy > 0 && row.price === undefined
+    )
     .map(({ row }: { row: CartResourceRow }) => row.itemId)
   const runAuctionFetch = async (itemIds: string[], onlyEmpty: boolean): Promise<void> => {
     if (auctionBusy || itemIds.length === 0) return
@@ -93,7 +101,7 @@ export function CartView({
     <>
       <article className="card cart-card">
         <div className="card-header calc-header">
-          <h3>{t.cartTitle}</h3>
+          <h3>{t.cartCraftListTitle}</h3>
           <div className="calc-header-actions">
             <button
               type="button"
@@ -118,36 +126,68 @@ export function CartView({
         {positionIds.length === 0 ? (
           <p className="muted small">{t.cartEmpty}</p>
         ) : (
-          <div className="chip-list cart-items">
-            {positionIds.map((itemId) => {
-              const name = itemName(itemById.get(itemId), itemId)
-              const crafts = cart.items[itemId] ?? 0
-              return (
-                <Chip key={itemId} size="md" itemId={itemId} className="cart-item-chip">
-                  <ItemIcon className="chip-icon" src={iconById.get(itemId)} />
-                  <span className="chip-name">{name}</span>
-                  <span className="cart-crafts">
-                    <span className="cart-crafts-label">{t.craftsField}</span>
-                    <IntegerField
-                      label={format(t.cartCraftsLabel, { name })}
-                      value={crafts}
-                      onChange={(value) => onCraftsChange(itemId, value)}
-                    />
-                    <span className="chip-qty">{pluralCrafts(crafts)}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="cart-remove"
-                    title={t.removeFromCart}
-                    aria-label={format(t.removeFromCartName, { name })}
-                    onClick={() => onRemove(itemId)}
-                  >
-                    ×
-                  </button>
-                </Chip>
-              )
-            })}
-          </div>
+          <>
+            <div className="chip-list cart-items">
+              {positionIds.map((itemId) => {
+                const position = cart.positions[itemId]
+                const name = itemName(itemById.get(itemId), itemId)
+                const crafts = position?.crafts ?? 0
+                const pieces = position?.needed ?? 0
+                return (
+                  <Chip key={itemId} size="md" itemId={itemId} className="cart-item-chip">
+                    <ItemIcon className="chip-icon" src={iconById.get(itemId)} />
+                    <span className="chip-name">{name}</span>
+                    <span className="cart-crafts">
+                      <span className="cart-crafts-label">{t.craftsField}</span>
+                      <IntegerField
+                        label={format(t.cartCraftsLabel, { name })}
+                        value={crafts}
+                        onChange={(value) => onCraftsChange(itemId, value)}
+                      />
+                      <span className="chip-qty">{pluralCrafts(crafts)}</span>
+                      <span className="chip-qty">
+                        {format(t.cartPiecesShort, { count: formatCalcNumber(pieces) })}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="cart-remove"
+                      title={t.removeFromCart}
+                      aria-label={format(t.removeFromCartName, { name })}
+                      onClick={() => onRemove(itemId)}
+                    >
+                      ×
+                    </button>
+                  </Chip>
+                )
+              })}
+            </div>
+            {summary.intermediateCrafts.length > 0 && (
+              <div className="cart-crafts-sub">
+                <span className="cart-crafts-subtitle">{t.cartIntermediateCraftsTitle}</span>
+                <div className="chip-list cart-items">
+                  {summary.intermediateCrafts.map((entry) => {
+                    const name = itemName(itemById.get(entry.itemId), entry.itemId)
+                    return (
+                      <Chip
+                        key={entry.itemId}
+                        size="sm"
+                        itemId={entry.itemId}
+                        className="cart-item-chip"
+                      >
+                        <ItemIcon className="chip-icon" src={iconById.get(entry.itemId)} />
+                        <span className="chip-name">{name}</span>
+                        <span className="chip-qty">{pluralCrafts(entry.crafts)}</span>
+                        <span className="chip-qty">
+                          {format(t.cartPiecesShort, { count: formatCalcNumber(entry.pieces) })}
+                        </span>
+                      </Chip>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </article>
 
@@ -183,68 +223,97 @@ export function CartView({
               </div>
               {namedRows.map(({ row, name }) => {
                 const mark = auctionMarks[row.itemId]
-                const isBought = cart.bought?.[row.itemId] !== undefined
-                const showBought = row.buy > 0 || isBought
+                const isBought = !row.readOnly && cart.bought?.[row.itemId] !== undefined
+                const showBought = !row.readOnly && (row.buy > 0 || isBought)
                 return (
-                  <div
-                    className={`calc-grid calc-row${isBought ? ' calc-row-bought' : ''}`}
-                    key={row.itemId}
-                  >
-                    <div className="calc-item-cell">
-                      <Chip size="sm" itemId={row.itemId} className="calc-name-chip">
-                        <ItemIcon className="chip-icon" src={iconById.get(row.itemId)} />
-                        <span className="chip-name">{name}</span>
-                      </Chip>
-                      {showBought && (
-                        <div className="calc-row-actions">
+                  <div className="calc-row-wrap" key={row.itemId}>
+                    <div className={`calc-grid calc-row${isBought ? ' calc-row-bought' : ''}`}>
+                      <div className="calc-item-cell">
+                        <Chip size="sm" itemId={row.itemId} className="calc-name-chip">
+                          <ItemIcon className="chip-icon" src={iconById.get(row.itemId)} />
+                          <span className="chip-name">{name}</span>
+                        </Chip>
+                        {showBought && (
+                          <div className="calc-row-actions">
+                            <button
+                              type="button"
+                              className={`calc-bought${isBought ? ' active' : ''}`}
+                              aria-pressed={isBought}
+                              aria-label={isBought ? t.boughtUnmarkTitle : t.boughtMarkTitle}
+                              title={isBought ? t.boughtUnmarkTitle : t.boughtMarkTitle}
+                              onClick={() => onToggleBought(row.itemId, row.need)}
+                            >
+                              <span className="calc-bought-check" aria-hidden="true">
+                                ✓
+                              </span>
+                              <span>{t.boughtButton}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <span className="calc-num">{formatCalcNumber(row.need)}</span>
+                      {row.readOnly ? (
+                        <span className="calc-num calc-readonly" title={t.cartStockCovered}>
+                          {formatCalcNumber(row.have)}
+                        </span>
+                      ) : (
+                        <IntegerField
+                          label={format(t.haveField, { name })}
+                          value={cart.have[row.itemId]}
+                          tableColumn="have"
+                          onChange={(value) => onHaveChange(row.itemId, value)}
+                        />
+                      )}
+                      {row.readOnly ? (
+                        <div className="price-cell">
+                          <span className="calc-num calc-readonly" title={t.cartStockCovered}>
+                            {row.price === undefined ? '—' : `${formatCalcNumber(row.price)} ₽`}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="price-cell">
+                          <IntegerField
+                            label={format(t.priceField, { name })}
+                            value={row.price}
+                            tableColumn="price"
+                            onChange={(value) => onPriceChange(row.itemId, value)}
+                          />
                           <button
                             type="button"
-                            className={`calc-bought${isBought ? ' active' : ''}`}
-                            aria-pressed={isBought}
-                            aria-label={isBought ? t.boughtUnmarkTitle : t.boughtMarkTitle}
-                            title={isBought ? t.boughtUnmarkTitle : t.boughtMarkTitle}
-                            onClick={() => onToggleBought(row.itemId, row.need)}
+                            className="auction-pick-button"
+                            disabled={auctionBusy}
+                            onClick={() => void runAuctionFetch([row.itemId], false)}
                           >
-                            <span className="calc-bought-check" aria-hidden="true">
-                              ✓
-                            </span>
-                            <span>{t.boughtButton}</span>
+                            {t.auctionFromButton}
                           </button>
+                          <button
+                            type="button"
+                            className="price-history-toggle"
+                            aria-expanded={!!historyOpenIds[row.itemId]}
+                            onClick={() =>
+                              setHistoryOpenIds((current) => ({
+                                ...current,
+                                [row.itemId]: !current[row.itemId],
+                              }))
+                            }
+                          >
+                            {t.priceHistoryButton}
+                          </button>
+                          {mark && row.price === mark.price && (
+                            <span className="auction-mark">
+                              {format(t.auctionMark, { time: formatAuctionTime(mark.at) })}
+                            </span>
+                          )}
                         </div>
                       )}
+                      <span className="calc-num">{formatCalcNumber(row.buy)}</span>
+                      <span className="calc-num calc-cost">
+                        {row.sum === undefined ? '—' : `${formatCalcNumber(row.sum)} ₽`}
+                      </span>
                     </div>
-                    <span className="calc-num">{formatCalcNumber(row.need)}</span>
-                    <IntegerField
-                      label={format(t.haveField, { name })}
-                      value={cart.have[row.itemId]}
-                      tableColumn="have"
-                      onChange={(value) => onHaveChange(row.itemId, value)}
-                    />
-                    <div className="price-cell">
-                      <IntegerField
-                        label={format(t.priceField, { name })}
-                        value={row.price}
-                        tableColumn="price"
-                        onChange={(value) => onPriceChange(row.itemId, value)}
-                      />
-                      <button
-                        type="button"
-                        className="auction-pick-button"
-                        disabled={auctionBusy}
-                        onClick={() => void runAuctionFetch([row.itemId], false)}
-                      >
-                        {t.auctionFromButton}
-                      </button>
-                      {mark && row.price === mark.price && (
-                        <span className="auction-mark">
-                          {format(t.auctionMark, { time: formatAuctionTime(mark.at) })}
-                        </span>
-                      )}
-                    </div>
-                    <span className="calc-num">{formatCalcNumber(row.buy)}</span>
-                    <span className="calc-num calc-cost">
-                      {row.sum === undefined ? '—' : `${formatCalcNumber(row.sum)} ₽`}
-                    </span>
+                    {!row.readOnly && historyOpenIds[row.itemId] && (
+                      <PriceHistoryPanel itemId={row.itemId} currentPrice={row.price} />
+                    )}
                   </div>
                 )
               })}

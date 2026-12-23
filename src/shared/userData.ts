@@ -1,5 +1,5 @@
 import type { CalculatorState } from './craftCalculator'
-import type { CartState } from './cartCalculator'
+import { normalizeCartState, type CartState } from './cartCalculator'
 import {
   normalizeSavedCalculations,
   type SavedCalculation,
@@ -144,24 +144,6 @@ function isCalculators(value: unknown): value is Record<string, UserDataCalculat
   return isPlainObject(value) && Object.values(value).every(isCalculatorCard)
 }
 
-function isNumberRecord(value: unknown): value is Record<string, number> {
-  return isPlainObject(value) && Object.values(value).every(isNonNegativeNumber)
-}
-
-function isBoughtMarks(value: unknown): value is Record<string, number | null> {
-  return isPlainObject(value) && Object.values(value).every(isBoughtMark)
-}
-
-function isCartState(value: unknown): value is CartState {
-  return (
-    isPlainObject(value) &&
-    isNumberRecord(value.items) &&
-    isNumberRecord(value.have) &&
-    isNumberRecord(value.prices) &&
-    (value.bought === undefined || isBoughtMarks(value.bought))
-  )
-}
-
 function describeReceivedVersion(value: unknown): string {
   if (typeof value === 'string') return value.slice(0, 50)
   try {
@@ -223,10 +205,9 @@ export function parseUserDataFile(text: string): UserDataParseResult {
   if (!isCalculators(data.calculators)) {
     return { ok: false, error: { code: 'invalidCalculators' } }
   }
-  const cart = data.cart
-  if (cart !== undefined && !isCartState(cart)) {
-    return { ok: false, error: { code: 'invalidCart' } }
-  }
+  // Нечитаемую корзину (в т.ч. старого формата) пропускаем без падения импорта.
+  const cart: CartState | undefined =
+    data.cart !== undefined ? (normalizeCartState(data.cart) ?? undefined) : undefined
   let savedCalculations: SavedCalculation[] | undefined
   if (data.savedCalculations !== undefined) {
     const normalized = normalizeSavedCalculations(data.savedCalculations)

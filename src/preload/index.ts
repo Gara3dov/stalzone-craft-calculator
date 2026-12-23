@@ -11,12 +11,15 @@ import type {
 import type { ClipboardApi } from '../shared/clipboard'
 import type {
   AuctionApi,
+  AuctionHistoryRequest,
+  AuctionHistoryResponse,
   AuctionPriceRequest,
   AuctionPriceResponse,
   AuctionSettingsInput,
   AuctionSettingsView,
 } from '../shared/auction'
 import type { AppInfoApi } from '../shared/appInfo'
+import type { UiApi } from '../shared/uiPreferences'
 import {
   UPDATES_ENABLED,
   UPDATE_STATE_CHANNEL,
@@ -29,8 +32,9 @@ import {
 const DISABLED_UPDATE_STATE: UpdateState = { status: 'idle' }
 
 // Custom APIs for renderer
-const api: UserDataApi & ClipboardApi & AuctionApi & UpdateApi & AppInfoApi = {
+const api: UserDataApi & ClipboardApi & AuctionApi & UpdateApi & AppInfoApi & UiApi = {
   getAppVersion: () => ipcRenderer.invoke('app:get-version') as Promise<string>,
+  setUiScale: (scale: number) => ipcRenderer.invoke('ui:set-scale', scale) as Promise<void>,
   exportData: (request: UserDataExportRequest) =>
     ipcRenderer.invoke('user-data:export', request) as Promise<UserDataExportResult>,
   importData: (request: UserDataImportRequest) =>
@@ -45,6 +49,8 @@ const api: UserDataApi & ClipboardApi & AuctionApi & UpdateApi & AppInfoApi = {
     ipcRenderer.invoke('auction:save-settings', input) as Promise<AuctionSettingsView>,
   fetchAuctionPrices: (request: AuctionPriceRequest) =>
     ipcRenderer.invoke('auction:fetch-prices', request) as Promise<AuctionPriceResponse>,
+  fetchAuctionHistory: (request: AuctionHistoryRequest) =>
+    ipcRenderer.invoke('auction:fetch-history', request) as Promise<AuctionHistoryResponse>,
   getUpdateState: () =>
     UPDATES_ENABLED
       ? (ipcRenderer.invoke('update:get-state') as Promise<UpdateState>)

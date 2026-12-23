@@ -6,9 +6,12 @@ import {
 } from './craftCalculator'
 import {
   calculateCart,
-  type CartBoughtMarks,
+  cloneCartState,
+  normalizeCartState,
   type CartState,
 } from './cartCalculator'
+
+export { cloneCartState }
 import { findRecipe } from './craftTree'
 
 export const SAVED_CALCULATION_NAME_MAX_LENGTH = 80
@@ -96,14 +99,6 @@ function cloneNumberRecord(record: Record<string, number | undefined>): Record<s
   return result
 }
 
-function cloneBoughtMarks(marks: CartBoughtMarks): CartBoughtMarks {
-  const result: CartBoughtMarks = {}
-  for (const [key, value] of Object.entries(marks)) {
-    if (isBoughtMark(value)) result[key] = value
-  }
-  return result
-}
-
 export function cloneSavedCalculatorCard(
   card: CalculatorState & { qty?: number; salePrice?: number }
 ): SavedCalculatorCard {
@@ -118,15 +113,6 @@ export function cloneSavedCalculatorCard(
   if (isNonNegativeNumber(card.qty)) result.qty = card.qty
   if (isNonNegativeNumber(card.salePrice)) result.salePrice = card.salePrice
   return result
-}
-
-export function cloneCartState(cart: CartState): CartState {
-  return {
-    items: cloneNumberRecord(cart.items),
-    have: cloneNumberRecord(cart.have),
-    prices: cloneNumberRecord(cart.prices),
-    bought: cloneBoughtMarks(cart.bought ?? {}),
-  }
 }
 
 export function createSavedCalculatorEntry(input: CreateSavedCalculatorInput): SavedCalculatorEntry {
@@ -183,7 +169,7 @@ export function calculateSavedCalculationTotal(
   recipes: Recipe[]
 ): SavedCalculationTotal {
   if (entry.kind === 'cart') {
-    const summary = calculateCart(entry.cart.items, entry.cart.have, entry.cart.prices, recipes)
+    const summary = calculateCart(entry.cart, recipes)
     return { total: summary.total, missingPrices: summary.missingPrices, available: true }
   }
   const recipe = findRecipe(entry.itemId, recipes)
@@ -261,35 +247,8 @@ function normalizeStoredCard(value: unknown): SavedCalculatorCard | null {
   return card
 }
 
-function normalizeStoredNumberRecord(value: unknown): Record<string, number> | null {
-  if (!isPlainObject(value)) return null
-  const result: Record<string, number> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (!key || !isNonNegativeNumber(entry)) return null
-    result[key] = entry
-  }
-  return result
-}
-
 function normalizeStoredCart(value: unknown): CartState | null {
-  if (!isPlainObject(value)) return null
-  const items = normalizeStoredNumberRecord(value.items)
-  if (!items) return null
-  const have = normalizeStoredNumberRecord(value.have)
-  if (!have) return null
-  const prices = normalizeStoredNumberRecord(value.prices)
-  if (!prices) return null
-  const cart: CartState = { items, have, prices }
-  if (value.bought !== undefined) {
-    if (!isPlainObject(value.bought)) return null
-    const bought: CartBoughtMarks = {}
-    for (const [key, mark] of Object.entries(value.bought)) {
-      if (!key || !isBoughtMark(mark)) return null
-      bought[key] = mark
-    }
-    cart.bought = bought
-  }
-  return cart
+  return normalizeCartState(value)
 }
 
 function normalizeStoredCalculation(value: unknown): SavedCalculation | null {
@@ -320,7 +279,8 @@ function normalizeStoredCalculation(value: unknown): SavedCalculation | null {
 
 /**
  * Проверяет и возвращает нормализованный список сохранённых расчётов.
- * Возвращает null, если формат неверный или id повторяются.
+ * Нечитаемые старые записи и дубли id пропускаются; null — только если
+ * значение не является массивом.
  */
 export function normalizeSavedCalculations(value: unknown): SavedCalculation[] | null {
   if (!Array.isArray(value)) return null
@@ -328,7 +288,7 @@ export function normalizeSavedCalculations(value: unknown): SavedCalculation[] |
   const result: SavedCalculation[] = []
   for (const raw of value) {
     const normalized = normalizeStoredCalculation(raw)
-    if (!normalized || seen.has(normalized.id)) return null
+    if (!normalized || seen.has(normalized.id)) continue
     seen.add(normalized.id)
     result.push(normalized)
   }

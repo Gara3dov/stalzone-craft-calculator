@@ -8,6 +8,7 @@ export type HelpSectionId =
   | 'cart'
   | 'saved'
   | 'auction'
+  | 'profitable'
   | 'data'
   | 'updates'
 
@@ -76,6 +77,7 @@ export function HelpView({ focus }: HelpViewProps): React.JSX.Element {
     { id: 'cart', title: t.helpCartTitle, lines: t.helpCartLines },
     { id: 'saved', title: t.helpSavedTitle, lines: t.helpSavedLines },
     { id: 'auction', title: t.helpAuctionTitle, lines: t.helpAuctionLines },
+    { id: 'profitable', title: t.helpProfitableTitle, lines: t.helpProfitableLines },
     { id: 'data', title: t.helpDataUpdateTitle, lines: t.helpDataUpdateLines },
     { id: 'updates', title: t.helpUpdatesTitle, lines: t.helpUpdatesLines },
   ]

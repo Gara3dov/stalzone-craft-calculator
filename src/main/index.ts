@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, dialog, ipcMain, clipboard } from 'electron'
+import { app, shell, BrowserWindow, dialog, ipcMain, clipboard, Menu } from 'electron'
 import { readFile, writeFile } from 'fs/promises'
 import { extname, join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -6,6 +6,7 @@ import icon from '../../build/icon.png?asset'
 import { registerAuctionHandlers } from './auction'
 import { registerUpdateHandlers } from './updater'
 import { loadWindowState, saveWindowState } from './windowState'
+import { normalizeUiScale, uiScaleToZoomFactor } from '../shared/uiPreferences'
 import {
   createUserDataFile,
   parseUserDataFile,
@@ -118,6 +119,11 @@ function registerUserDataHandlers(): void {
   })
 
   ipcMain.handle('app:get-version', (): string => app.getVersion())
+
+  ipcMain.handle('ui:set-scale', (event, value: unknown): void => {
+    const scale = normalizeUiScale(value)
+    event.sender.setZoomFactor(uiScaleToZoomFactor(scale))
+  })
 }
 
 function createWindow(): void {
@@ -170,6 +176,10 @@ function createWindow(): void {
 app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.stalzone.craftcalculator')
+
+  // Меню скрыто (autoHideMenuBar), но его стандартные роли перехватывали бы
+  // Ctrl+= / Ctrl+- / Ctrl+0; масштабом управляет само приложение.
+  Menu.setApplicationMenu(null)
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
