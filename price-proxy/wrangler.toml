@@ -1,0 +1,23 @@
+name = "stalzone-prices"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+DAILY_API_LIMIT = "20000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stalzone-prices-db"
+# Замените на database_id из вывода `wrangler d1 create stalzone-prices-db`.
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Встроенный rate limiting Cloudflare (доступен на бесплатном тарифе Workers).
+# Ключ — клиент (CF-Connecting-IP), хранение IP в логах/БД не выполняется.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 60
+  period = 60
