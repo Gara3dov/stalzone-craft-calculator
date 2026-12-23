@@ -301,7 +301,9 @@ export function CartView({
                           </button>
                           {mark && row.price === mark.price && (
                             <span className="auction-mark">
-                              {format(t.auctionMark, { time: formatAuctionTime(mark.at) })}
+                              {`${format(t.auctionMark, { time: formatAuctionTime(mark.at) })}${
+                                mark.stale ? ` ${t.auctionMarkStale}` : ''
+                              }`}
                             </span>
                           )}
                         </div>

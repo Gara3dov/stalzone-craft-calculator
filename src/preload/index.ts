@@ -17,6 +17,8 @@ import type {
   AuctionPriceResponse,
   AuctionSettingsInput,
   AuctionSettingsView,
+  PriceServerCheckRequest,
+  PriceServerCheckResult,
 } from '../shared/auction'
 import type { AppInfoApi } from '../shared/appInfo'
 import type { UiApi } from '../shared/uiPreferences'
@@ -51,6 +53,8 @@ const api: UserDataApi & ClipboardApi & AuctionApi & UpdateApi & AppInfoApi & Ui
     ipcRenderer.invoke('auction:fetch-prices', request) as Promise<AuctionPriceResponse>,
   fetchAuctionHistory: (request: AuctionHistoryRequest) =>
     ipcRenderer.invoke('auction:fetch-history', request) as Promise<AuctionHistoryResponse>,
+  checkPriceServer: (request?: PriceServerCheckRequest) =>
+    ipcRenderer.invoke('auction:check-price-server', request) as Promise<PriceServerCheckResult>,
   getUpdateState: () =>
     UPDATES_ENABLED
       ? (ipcRenderer.invoke('update:get-state') as Promise<UpdateState>)

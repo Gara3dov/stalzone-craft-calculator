@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AuctionError, AuctionSettingsView } from '../../../shared/auction'
+import {
+  PRICE_SERVER_BATCH_SIZE,
+  type AuctionError,
+  type AuctionSettingsView,
+} from '../../../shared/auction'
 import {
   calculateProfitableCrafts,
   collectProfitableCraftPriceIds,
@@ -21,6 +25,8 @@ const FATAL_AUCTION_CODES = new Set([
   'unauthorized',
   'forbidden',
   'rateLimited',
+  'badRequest',
+  'serverUnavailable',
   'demoToken',
   'serverError',
 ])
@@ -124,7 +130,9 @@ export function ProfitableCraftsView({
 
   const auctionReady =
     !!settings &&
-    (settings.demoMode || (settings.clientId.trim() !== '' && settings.hasClientSecret))
+    (settings.priceSource === 'server' ||
+      settings.demoMode ||
+      (settings.clientId.trim() !== '' && settings.hasClientSecret))
 
   const clearOutput = (): void => {
     setResult(null)
@@ -152,23 +160,29 @@ export function ProfitableCraftsView({
 
     const prices: Record<string, number> = {}
     let fatalError: AuctionError | null = null
+    const batchSize = settings?.priceSource === 'server' ? PRICE_SERVER_BATCH_SIZE : 1
 
-    for (let index = 0; index < priceIds.length; index += 1) {
+    for (let offset = 0; offset < priceIds.length && !fatalError; offset += batchSize) {
       if (runIdRef.current !== runId) return
-      const itemId = priceIds[index]
-      const [priceResult] = await requestAuctionPrices([itemId])
+      const batchIds = priceIds.slice(offset, offset + batchSize)
+      const batchResults = await requestAuctionPrices(batchIds)
       if (runIdRef.current !== runId) return
 
-      if (priceResult?.ok) {
-        prices[priceResult.itemId] = priceResult.price
-      } else if (priceResult && !priceResult.ok) {
-        const code = priceResult.error?.code ?? 'unknown'
-        if (FATAL_AUCTION_CODES.has(code)) {
-          fatalError = priceResult.error
-          break
+      for (const priceResult of batchResults) {
+        if (priceResult.ok) {
+          prices[priceResult.itemId] = priceResult.price
+        } else {
+          const code = priceResult.error?.code ?? 'unknown'
+          if (FATAL_AUCTION_CODES.has(code)) {
+            fatalError = priceResult.error
+            break
+          }
         }
       }
-      setProgress({ done: index + 1, total: priceIds.length })
+      setProgress({
+        done: Math.min(offset + batchIds.length, priceIds.length),
+        total: priceIds.length,
+      })
     }
 
     if (runIdRef.current !== runId) return

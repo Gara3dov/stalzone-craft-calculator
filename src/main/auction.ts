@@ -14,14 +14,22 @@ import {
   AUCTION_PRICE_TTL_MS,
   AUCTION_TOKEN_URL,
   DEFAULT_AUCTION_REGION,
+  PRICE_SERVER_BATCH_SIZE,
+  PRICE_SERVER_URL,
   auctionBaseUrl,
   buildAuctionHistoryUrl,
   buildAuctionLotsUrl,
+  buildPriceServerHealthUrl,
+  buildPriceServerPricesUrl,
   classifyAuctionHttpStatus,
+  classifyPriceServerHttpStatus,
   classifyTokenHttpStatus,
   extractDemoTokenFromDocs,
+  isAuctionPriceSourceMode,
   isAuctionRegion,
+  normalizePriceServerUrl,
   parseOAuthTokenResponse,
+  parsePriceServerPrices,
   selectAuctionBuyoutPrice,
   selectAuctionHistoryPoints,
   selectAuctionHistoryPrice,
@@ -32,19 +40,29 @@ import {
   type AuctionKeyStorage,
   type AuctionPriceResponse,
   type AuctionPriceResult,
+  type AuctionPriceSourceMode,
   type AuctionRegion,
   type AuctionSettingsInput,
   type AuctionSettingsView,
+  type PriceServerCheckResult,
 } from '../shared/auction'
 
 const SETTINGS_FILE_NAME = 'auction-settings.json'
 const REQUEST_TIMEOUT_MS = 12000
 const MAX_ITEM_IDS_PER_REQUEST = 500
 const FATAL_FOR_BATCH = new Set(['noKeys', 'noInternet', 'unauthorized', 'forbidden', 'rateLimited', 'demoToken'])
+const SERVER_FATAL_FOR_BATCH = new Set([
+  'rateLimited',
+  'badRequest',
+  'serverUnavailable',
+  'serverError',
+])
 
 interface LoadedSettings {
   region: AuctionRegion
   demoMode: boolean
+  priceSource: AuctionPriceSourceMode
+  serverUrl: string
   clientId: string
   clientSecret: string
   keyStorage: AuctionKeyStorage
@@ -54,6 +72,8 @@ interface StoredSettingsFile {
   version: 1
   region: AuctionRegion
   demoMode: boolean
+  priceSource?: AuctionPriceSourceMode
+  serverUrl?: string
   protection: 'encrypted' | 'plaintext' | 'none'
   payload?: string
   clientId?: string
@@ -78,6 +98,8 @@ interface CachedHistory {
 let settings: LoadedSettings = {
   region: DEFAULT_AUCTION_REGION,
   demoMode: false,
+  priceSource: 'server',
+  serverUrl: PRICE_SERVER_URL,
   clientId: '',
   clientSecret: '',
   keyStorage: 'none',
@@ -125,6 +147,8 @@ function settingsView(): AuctionSettingsView {
     hasClientSecret: settings.clientSecret.length > 0,
     region: settings.region,
     demoMode: settings.demoMode,
+    priceSource: settings.priceSource,
+    serverUrl: settings.serverUrl,
     keyStorage: settings.keyStorage,
   }
 }
@@ -148,6 +172,10 @@ async function loadSettings(): Promise<void> {
 
   const region = isAuctionRegion(parsed.region) ? parsed.region : DEFAULT_AUCTION_REGION
   const demoMode = parsed.demoMode === true
+  const storedPriceSource = isAuctionPriceSourceMode(parsed.priceSource)
+    ? parsed.priceSource
+    : null
+  const serverUrl = normalizePriceServerUrl(parsed.serverUrl)
   let clientId = ''
   let clientSecret = ''
   let keyStorage: AuctionKeyStorage = 'none'
@@ -172,7 +200,9 @@ async function loadSettings(): Promise<void> {
     if (clientId || clientSecret) keyStorage = 'plaintext'
   }
 
-  settings = { region, demoMode, clientId, clientSecret, keyStorage }
+  const priceSource: AuctionPriceSourceMode =
+    storedPriceSource ?? (clientId || clientSecret || demoMode ? 'keys' : 'server')
+  settings = { region, demoMode, priceSource, serverUrl, clientId, clientSecret, keyStorage }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -180,11 +210,15 @@ function sleep(ms: number): Promise<void> {
 }
 
 // Единая последовательная очередь: интервал между стартами запросов не меньше 350 мс (≤ 3 req/s).
-async function rateLimitedFetch(url: string, init: RequestInit): Promise<Response> {
+async function rateLimitedFetch(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
+): Promise<Response> {
   const wait = Math.max(0, nextRequestAt - Date.now())
   if (wait > 0) await sleep(wait)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
   const startedAt = Date.now()
   nextRequestAt = startedAt + AUCTION_MIN_REQUEST_GAP_MS
   try {
@@ -384,6 +418,118 @@ async function fetchItemHistoryFromApi(
   return { ok: true, itemId, region, points, fetchedAt: Date.now() }
 }
 
+type ServerBatchOutcome =
+  | { ok: true; results: AuctionPriceResult[] }
+  | { ok: false; error: AuctionError }
+
+async function fetchServerPricesBatch(
+  itemIds: string[],
+  region: AuctionRegion,
+  serverUrl: string
+): Promise<ServerBatchOutcome> {
+  let response: Response
+  try {
+    response = await rateLimitedFetch(buildPriceServerPricesUrl(serverUrl), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ region, items: itemIds }),
+    }, 30000)
+  } catch {
+    return { ok: false, error: { code: 'serverUnavailable' } }
+  }
+  if (!response.ok) {
+    const status = response.status
+    await response.text().catch(() => undefined)
+    return { ok: false, error: classifyPriceServerHttpStatus(status) }
+  }
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    return { ok: false, error: { code: 'unknown' } }
+  }
+  return { ok: true, results: parsePriceServerPrices(payload, itemIds, region) }
+}
+
+async function fetchServerPricesForItems(itemIds: string[]): Promise<AuctionPriceResult[]> {
+  const region = settings.region
+  const serverUrl = settings.serverUrl
+  const now = Date.now()
+  const byId = new Map<string, AuctionPriceResult>()
+  const pending: string[] = []
+  for (const itemId of itemIds) {
+    const cacheKey = `server:${serverUrl}:${region}:${itemId}`
+    const cached = priceCache.get(cacheKey)
+    if (cached && cached.expiresAt > now) {
+      byId.set(itemId, cached.result)
+    } else {
+      pending.push(itemId)
+    }
+  }
+
+  let fatalError: AuctionError | null = null
+  for (let offset = 0; offset < pending.length; offset += PRICE_SERVER_BATCH_SIZE) {
+    const batchIds = pending.slice(offset, offset + PRICE_SERVER_BATCH_SIZE)
+    if (fatalError) {
+      for (const itemId of batchIds) {
+        byId.set(itemId, { ok: false, itemId, error: fatalError })
+      }
+      continue
+    }
+    let outcome: ServerBatchOutcome
+    try {
+      outcome = await fetchServerPricesBatch(batchIds, region, serverUrl)
+    } catch {
+      outcome = { ok: false, error: { code: 'unknown' } }
+    }
+    if (!outcome.ok) {
+      for (const itemId of batchIds) {
+        byId.set(itemId, { ok: false, itemId, error: outcome.error })
+      }
+      if (SERVER_FATAL_FOR_BATCH.has(outcome.error.code)) fatalError = outcome.error
+      continue
+    }
+    for (const result of outcome.results) {
+      byId.set(result.itemId, result)
+      if (result.ok) {
+        priceCache.set(`server:${serverUrl}:${region}:${result.itemId}`, {
+          result,
+          expiresAt: now + AUCTION_PRICE_TTL_MS,
+        })
+      } else if (SERVER_FATAL_FOR_BATCH.has(result.error.code)) {
+        fatalError = result.error
+      }
+    }
+  }
+
+  return itemIds.map(
+    (itemId) =>
+      byId.get(itemId) ?? { ok: false, itemId, error: { code: 'unknown' } }
+  )
+}
+
+async function checkPriceServer(serverUrl: string): Promise<PriceServerCheckResult> {
+  let response: Response
+  try {
+    response = await rateLimitedFetch(buildPriceServerHealthUrl(serverUrl), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    return { ok: false, error: { code: 'serverUnavailable' } }
+  }
+  if (!response.ok) {
+    const status = response.status
+    await response.text().catch(() => undefined)
+    return { ok: false, error: classifyPriceServerHttpStatus(status) }
+  }
+  await response.text().catch(() => undefined)
+  return { ok: true }
+}
+
 function sanitizeItemIds(input: unknown): string[] {
   if (!isRecord(input) || !Array.isArray(input.itemIds)) return []
   const seen = new Set<string>()
@@ -412,6 +558,13 @@ async function handleSaveSettings(input: unknown): Promise<AuctionSettingsView> 
     const raw = isRecord(input) ? (input as AuctionSettingsInput) : {}
     const region = isAuctionRegion(raw.region) ? raw.region : settings.region
     const demoMode = raw.demoMode === true
+    const priceSource = isAuctionPriceSourceMode(raw.priceSource)
+      ? raw.priceSource
+      : settings.priceSource
+    const serverUrl =
+      typeof raw.serverUrl === 'string'
+        ? normalizePriceServerUrl(raw.serverUrl)
+        : settings.serverUrl
     let clientId = settings.clientId
     let clientSecret = settings.clientSecret
     if (raw.clearKeys === true) {
@@ -444,6 +597,8 @@ async function handleSaveSettings(input: unknown): Promise<AuctionSettingsView> 
           version: 1,
           region,
           demoMode,
+          priceSource,
+          serverUrl,
           protection: 'encrypted',
           payload: encryptedPayload,
         }
@@ -453,13 +608,15 @@ async function handleSaveSettings(input: unknown): Promise<AuctionSettingsView> 
           version: 1,
           region,
           demoMode,
+          priceSource,
+          serverUrl,
           protection: 'plaintext',
           clientId,
           clientSecret,
         }
       }
     } else {
-      file = { version: 1, region, demoMode, protection: 'none' }
+      file = { version: 1, region, demoMode, priceSource, serverUrl, protection: 'none' }
     }
 
     const filePath = settingsFilePath()
@@ -468,7 +625,15 @@ async function handleSaveSettings(input: unknown): Promise<AuctionSettingsView> 
     await writeFile(tempPath, JSON.stringify(file, null, 2), 'utf8')
     await rename(tempPath, filePath)
 
-    settings = { region, demoMode, clientId, clientSecret, keyStorage }
+    settings = {
+      region,
+      demoMode,
+      priceSource,
+      serverUrl,
+      clientId,
+      clientSecret,
+      keyStorage,
+    }
     tokenCache = null
     priceCache.clear()
     historyCache.clear()
@@ -480,9 +645,13 @@ async function handleFetchPrices(input: unknown): Promise<AuctionPriceResponse> 
   return enqueueOperation(async () => {
     await loadSettings()
     const itemIds = sanitizeItemIds(input)
-    const results: AuctionPriceResult[] = []
-    if (itemIds.length === 0) return { results }
+    if (itemIds.length === 0) return { results: [] }
 
+    if (settings.priceSource === 'server') {
+      return { results: await fetchServerPricesForItems(itemIds) }
+    }
+
+    const results: AuctionPriceResult[] = []
     if (!settings.demoMode && (!settings.clientId || !settings.clientSecret)) {
       const error: AuctionError = { code: 'noKeys' }
       return {
@@ -536,7 +705,10 @@ async function handleFetchHistory(input: unknown): Promise<AuctionHistoryRespons
     if (!itemId) {
       return { result: { ok: false, itemId: '', error: { code: 'unknown' } } }
     }
-    if (!settings.demoMode && (!settings.clientId || !settings.clientSecret)) {
+    if (
+      settings.priceSource === 'server' ||
+      (!settings.demoMode && (!settings.clientId || !settings.clientSecret))
+    ) {
       return { result: { ok: false, itemId, error: { code: 'noKeys' } } }
     }
 
@@ -562,6 +734,17 @@ async function handleFetchHistory(input: unknown): Promise<AuctionHistoryRespons
   })
 }
 
+async function handleCheckPriceServer(input: unknown): Promise<PriceServerCheckResult> {
+  return enqueueOperation(async () => {
+    await loadSettings()
+    const serverUrl =
+      isRecord(input) && typeof input.serverUrl === 'string'
+        ? input.serverUrl
+        : settings.serverUrl
+    return checkPriceServer(serverUrl)
+  })
+}
+
 let handlersRegistered = false
 
 export function registerAuctionHandlers(): void {
@@ -571,4 +754,7 @@ export function registerAuctionHandlers(): void {
   ipcMain.handle('auction:save-settings', (_event, input: unknown) => handleSaveSettings(input))
   ipcMain.handle('auction:fetch-prices', (_event, input: unknown) => handleFetchPrices(input))
   ipcMain.handle('auction:fetch-history', (_event, input: unknown) => handleFetchHistory(input))
+  ipcMain.handle('auction:check-price-server', (_event, input: unknown) =>
+    handleCheckPriceServer(input)
+  )
 }

@@ -28,6 +28,10 @@ export function describeAuctionErrorCode(code: AuctionErrorCode, t: I18n['t']): 
       return t.auctionErrorForbidden
     case 'rateLimited':
       return t.auctionErrorRateLimited
+    case 'badRequest':
+      return t.auctionErrorBadRequest
+    case 'serverUnavailable':
+      return t.auctionErrorServerUnavailable
     case 'demoToken':
       return t.auctionErrorDemoToken
     case 'serverError':

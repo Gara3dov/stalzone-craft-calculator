@@ -6,6 +6,7 @@ import { useI18n } from '../i18n'
 
 type PanelState =
   | { status: 'loading' }
+  | { status: 'keysOnly' }
   | { status: 'ready'; data: AuctionHistorySuccess }
   | { status: 'error'; error: AuctionError }
 
@@ -78,15 +79,28 @@ export function PriceHistoryPanel({
   useEffect(() => {
     let disposed = false
     setState({ status: 'loading' })
-    requestAuctionHistory(itemId)
-      .then((result) => {
+    const load = async (): Promise<void> => {
+      try {
+        const settings = await window.api?.getAuctionSettings?.()
+        if (disposed) return
+        if (settings?.priceSource === 'server') {
+          setState({ status: 'keysOnly' })
+          return
+        }
+      } catch {
+        // Если настройки недоступны, пробуем загрузить график как раньше.
+      }
+      if (disposed) return
+      try {
+        const result = await requestAuctionHistory(itemId)
         if (disposed) return
         if (result.ok) setState({ status: 'ready', data: result })
         else setState({ status: 'error', error: result.error })
-      })
-      .catch(() => {
+      } catch {
         if (!disposed) setState({ status: 'error', error: { code: 'unknown' } })
-      })
+      }
+    }
+    void load()
     return () => {
       disposed = true
     }
@@ -109,6 +123,14 @@ export function PriceHistoryPanel({
     return (
       <div className="price-history-panel">
         <span className="price-history-status">{t.priceHistoryLoading}</span>
+      </div>
+    )
+  }
+
+  if (state.status === 'keysOnly') {
+    return (
+      <div className="price-history-panel">
+        <span className="price-history-status">{t.priceHistoryKeysOnly}</span>
       </div>
     )
   }

@@ -3,6 +3,8 @@ import {
   AUCTION_REGIONS,
   AUCTION_REGISTRATION_URL,
   DEFAULT_AUCTION_REGION,
+  PRICE_SERVER_URL,
+  type AuctionPriceSourceMode,
   type AuctionRegion,
   type AuctionSettingsView,
 } from '../../../shared/auction'
@@ -11,6 +13,7 @@ import {
   type UiDensity,
   type UiScale,
 } from '../../../shared/uiPreferences'
+import { describeAuctionError } from '../auction'
 import { useI18n } from '../i18n'
 import { UpdatesSettings } from './UpdatesSettings'
 
@@ -38,6 +41,10 @@ export function SettingsView({
   const [clientSecret, setClientSecret] = useState('')
   const [region, setRegion] = useState<AuctionRegion>(DEFAULT_AUCTION_REGION)
   const [demoMode, setDemoMode] = useState(false)
+  const [priceSource, setPriceSource] = useState<AuctionPriceSourceMode>('server')
+  const [serverUrl, setServerUrl] = useState(PRICE_SERVER_URL)
+  const [checking, setChecking] = useState(false)
+  const [checkResult, setCheckResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState(false)
@@ -50,6 +57,8 @@ export function SettingsView({
     setClientId(view.clientId)
     setRegion(view.region)
     setDemoMode(view.demoMode)
+    setPriceSource(view.priceSource)
+    setServerUrl(view.serverUrl || PRICE_SERVER_URL)
   }
 
   useEffect(() => {
@@ -91,6 +100,8 @@ export function SettingsView({
         clientSecret: clientSecret === '' ? undefined : clientSecret,
         region,
         demoMode,
+        priceSource,
+        serverUrl: serverUrl.trim(),
       })
       applyView(next)
       setClientSecret('')
@@ -112,6 +123,8 @@ export function SettingsView({
       const next = await window.api.saveAuctionSettings({
         region,
         demoMode,
+        priceSource,
+        serverUrl: serverUrl.trim(),
         clearKeys: true,
       })
       applyView(next)
@@ -122,6 +135,25 @@ export function SettingsView({
       setSaveError(true)
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleCheckConnection = async (): Promise<void> => {
+    if (checking || loading) return
+    setChecking(true)
+    setCheckResult(null)
+    try {
+      if (!window.api?.checkPriceServer) throw new Error('unavailable')
+      const result = await window.api.checkPriceServer({ serverUrl: serverUrl.trim() })
+      if (result.ok) {
+        setCheckResult({ ok: true, text: t.auctionConnectionOk })
+      } else {
+        setCheckResult({ ok: false, text: describeAuctionError(result.error, t) })
+      }
+    } catch {
+      setCheckResult({ ok: false, text: describeAuctionError({ code: 'unknown' }, t) })
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -220,6 +252,67 @@ export function SettingsView({
         </p>
       ) : (
         <form className="settings-form" onSubmit={(event) => void handleSubmit(event)}>
+          <div className="settings-field">
+            <span>{t.auctionPriceSource}</span>
+            <div
+              className="settings-options"
+              role="group"
+              aria-label={t.auctionPriceSource}
+            >
+              <button
+                type="button"
+                className={priceSource === 'server' ? 'settings-option active' : 'settings-option'}
+                aria-pressed={priceSource === 'server'}
+                onClick={() => setPriceSource('server')}
+              >
+                {t.auctionSourceServer}
+              </button>
+              <button
+                type="button"
+                className={priceSource === 'keys' ? 'settings-option active' : 'settings-option'}
+                aria-pressed={priceSource === 'keys'}
+                onClick={() => setPriceSource('keys')}
+              >
+                {t.auctionSourceKeys}
+              </button>
+            </div>
+            <span className="settings-note">{t.auctionSourceHint}</span>
+          </div>
+
+          <label className="settings-field">
+            <span>{t.auctionServerUrl}</span>
+            <input
+              type="text"
+              name="auctionServerUrl"
+              autoComplete="off"
+              spellCheck={false}
+              value={serverUrl}
+              onChange={(event) => {
+                setServerUrl(event.target.value)
+                setCheckResult(null)
+              }}
+            />
+            <span className="settings-note">{t.auctionServerUrlHint}</span>
+          </label>
+          <div className="settings-actions">
+            <button
+              type="button"
+              className="settings-clear-keys"
+              disabled={checking || loading}
+              onClick={() => void handleCheckConnection()}
+            >
+              {checking ? t.auctionChecking : t.auctionCheckConnection}
+            </button>
+            {checkResult && (
+              <span
+                className={checkResult.ok ? 'settings-message' : 'settings-message error'}
+                role="status"
+              >
+                {checkResult.text}
+              </span>
+            )}
+          </div>
+
           <label className="settings-field">
             <span>{t.auctionClientId}</span>
             <input

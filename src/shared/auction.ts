@@ -16,6 +16,8 @@ export function normalizeAuctionRegion(value: unknown): AuctionRegion {
 export const AUCTION_PROD_BASE_URL = 'https://eapi.stalcraft.net'
 export const AUCTION_DEMO_BASE_URL = 'https://dapi.stalzone.com'
 export const AUCTION_TOKEN_URL = 'https://exbo.net/oauth/token'
+export const PRICE_SERVER_URL = 'https://stalzone-prices.craftcalc.workers.dev'
+export const PRICE_SERVER_BATCH_SIZE = 20
 // Публичная страница документации, на которой опубликован демо-токен приложения.
 export const AUCTION_DEMO_DOCS_URL = 'https://eapi.stalcraft.net/_sources/overview.rst.txt'
 export const AUCTION_DOCS_URL = 'https://eapi.stalcraft.net/'
@@ -29,12 +31,16 @@ export const AUCTION_MIN_REQUEST_GAP_MS = 350
 export const AUCTION_MAX_RETRIES = 3
 export const AUCTION_BASE_BACKOFF_MS = 500
 
+export type AuctionPriceSourceMode = 'keys' | 'server'
+
 export type AuctionErrorCode =
   | 'noKeys'
   | 'noInternet'
   | 'unauthorized'
   | 'forbidden'
   | 'rateLimited'
+  | 'badRequest'
+  | 'serverUnavailable'
   | 'noData'
   | 'demoToken'
   | 'serverError'
@@ -51,6 +57,7 @@ export type AuctionPriceSource = 'history' | 'lots'
 export interface AuctionMark {
   price: number
   at: number
+  stale?: boolean
 }
 
 export interface AuctionPriceSuccess {
@@ -65,6 +72,8 @@ export interface AuctionPriceSuccess {
   lotsCount: number
   fetchedAt: number
   region: AuctionRegion
+  /** Цена получена из устаревшего кэша общего сервера цен. */
+  stale?: boolean
 }
 
 export interface AuctionPriceFailure {
@@ -120,6 +129,8 @@ export interface AuctionSettingsView {
   hasClientSecret: boolean
   region: AuctionRegion
   demoMode: boolean
+  priceSource: AuctionPriceSourceMode
+  serverUrl: string
   /** Как хранятся ключи в userData: зашифрованы safeStorage, открытым файлом или ключей нет. */
   keyStorage: AuctionKeyStorage
 }
@@ -129,14 +140,100 @@ export interface AuctionSettingsInput {
   clientSecret?: string
   region?: string
   demoMode?: boolean
+  priceSource?: string
+  serverUrl?: string
   clearKeys?: boolean
 }
+
+export interface PriceServerCheckRequest {
+  serverUrl?: string
+}
+
+export type PriceServerCheckResult = { ok: true } | { ok: false; error: AuctionError }
 
 export interface AuctionApi {
   getAuctionSettings(): Promise<AuctionSettingsView>
   saveAuctionSettings(input: AuctionSettingsInput): Promise<AuctionSettingsView>
   fetchAuctionPrices(request: AuctionPriceRequest): Promise<AuctionPriceResponse>
   fetchAuctionHistory(request: AuctionHistoryRequest): Promise<AuctionHistoryResponse>
+  checkPriceServer(request?: PriceServerCheckRequest): Promise<PriceServerCheckResult>
+}
+
+export function isAuctionPriceSourceMode(value: unknown): value is AuctionPriceSourceMode {
+  return value === 'keys' || value === 'server'
+}
+
+/** Нормализует адрес сервера цен; при некорректном значении возвращает адрес по умолчанию. */
+export function normalizePriceServerUrl(value: unknown): string {
+  if (typeof value !== 'string') return PRICE_SERVER_URL
+  let raw = value.trim()
+  if (!raw || raw.length > 2048) return PRICE_SERVER_URL
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return PRICE_SERVER_URL
+    if (!url.hostname) return PRICE_SERVER_URL
+    const path = url.pathname.replace(/\/+$/, '')
+    return `${url.origin}${path === '/' ? '' : path}`
+  } catch {
+    return PRICE_SERVER_URL
+  }
+}
+
+export function buildPriceServerHealthUrl(baseUrl: string): string {
+  return `${normalizePriceServerUrl(baseUrl)}/health`
+}
+
+export function buildPriceServerPricesUrl(baseUrl: string): string {
+  return `${normalizePriceServerUrl(baseUrl)}/v1/prices`
+}
+
+export function classifyPriceServerHttpStatus(status: number): AuctionError {
+  if (status === 400) return { code: 'badRequest', status }
+  if (status === 429) return { code: 'rateLimited', status }
+  if (status >= 500) return { code: 'serverError', status }
+  return { code: 'unknown', status }
+}
+
+/**
+ * Преобразует ответ общего сервера цен в тот же формат, что и прямые запросы к API.
+ * Наружу отдаются только производные данные (цена, источник, число замеров, время).
+ */
+export function parsePriceServerPrices(
+  payload: unknown,
+  itemIds: string[],
+  region: AuctionRegion,
+  now: number = Date.now()
+): AuctionPriceResult[] {
+  const prices = isRecord(payload) && isRecord(payload.prices) ? payload.prices : null
+  return itemIds.map((itemId) => {
+    const entry = prices?.[itemId]
+    if (!isRecord(entry)) return { ok: false, itemId, error: { code: 'noData' } }
+    const unitPrice = toPositiveFiniteNumber(entry.unitPrice)
+    const source =
+      entry.source === 'history' || entry.source === 'lots' ? entry.source : null
+    if (unitPrice === null || source === null) {
+      return { ok: false, itemId, error: { code: 'noData' } }
+    }
+    const updatedAtRaw = typeof entry.updatedAt === 'string' ? Date.parse(entry.updatedAt) : NaN
+    const fetchedAt = Number.isFinite(updatedAtRaw) ? updatedAtRaw : now
+    const samples =
+      typeof entry.samples === 'number' && Number.isFinite(entry.samples) && entry.samples >= 0
+        ? Math.floor(entry.samples)
+        : 0
+    const success: AuctionPriceSuccess = {
+      ok: true,
+      itemId,
+      price: Math.max(1, Math.round(unitPrice)),
+      source,
+      salesCount: source === 'history' ? samples : 0,
+      lotsCount: source === 'lots' ? samples : 0,
+      fetchedAt,
+      region,
+    }
+    if (entry.stale === true) success.stale = true
+    return success
+  })
 }
 
 export function auctionBaseUrl(demoMode: boolean): string {

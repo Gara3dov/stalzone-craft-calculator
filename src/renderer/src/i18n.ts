@@ -382,8 +382,8 @@ const ru = {
   ],
   helpAuctionTitle: 'Цены с аукциона',
   helpAuctionLines: [
-    'Для загрузки цен нужны Client ID и Client Secret (как получить — в README и в настройках по ссылке).',
-    'Без ключей доступен демо-режим с тестовыми ценами.',
+    'В настройках выберите источник цен: «Общий сервер цен» (без ключей, адрес сервера можно изменить) или «Мои ключи» (нужны Client ID и Client Secret из личного кабинета eapi.stalcraft.net, ссылка в настройках).',
+    'Без ключей доступен демо-режим с тестовыми ценами; график цены строится только в режиме «Мои ключи».',
     '«Подставить цены аукциона» заполняет только пустые цены — введённые вручную не затираются; кнопка «С аукциона» в строке обновляет цену этого ресурса.',
   ],
   helpProfitableTitle: 'Выгодные крафты',
@@ -391,7 +391,7 @@ const ru = {
     'Раздел «Выгодные крафты» считает себестоимость и прибыль по выбранной подкатегории (и при желании рангу): цены базовых ресурсов и готовых предметов берутся с аукциона — медиана продаж за 1 шт. (до 100 предметов).',
     'Перед запуском показывается примерное число запросов к аукциону; расчёт использует общую очередь, лимит запросов и кэш цен, прогресс отображается полосой, кнопка «Отмена» останавливает расчёт.',
     'Себестоимость единицы учитывает выход за крафт; прибыль = цена продажи − себестоимость, маржа = прибыль / цена продажи × 100%. Предметы без данных пропускаются с пометкой «без цены: N»; таблица сортируется по прибыли или марже, клик по строке открывает карточку предмета.',
-    'Для расчёта нужны ключи аукциона в настройках или демо-режим.',
+    'Для расчёта нужны общий сервер цен, ключи аукциона в настройках или демо-режим; на общем сервере запросы идут пакетами по 20 предметов.',
   ],
   helpDataUpdateTitle: 'Обновление данных',
   helpDataUpdateLines: [
@@ -411,7 +411,17 @@ const ru = {
   interfaceHotkeysHint:
     'Горячие клавиши: Ctrl + «=» и Ctrl + «−» меняют масштаб, Ctrl + 0 сбрасывает его до 100%. Плотность уменьшает отступы и высоту строк.',
   auctionSectionTitle: 'Аукцион',
-  auctionIntro: 'Цены берутся с официального API аукциона STALZONE (EXBO).',
+  auctionIntro: 'Цены берутся с официального API аукциона STALZONE (EXBO) или с общего сервера цен.',
+  auctionPriceSource: 'Источник цен',
+  auctionSourceKeys: 'Мои ключи',
+  auctionSourceServer: 'Общий сервер цен',
+  auctionSourceHint:
+    'Общий сервер цен не требует ключей; ключи и демо-режим нужны только для источника «Мои ключи».',
+  auctionServerUrl: 'Адрес сервера',
+  auctionServerUrlHint: 'Используется для запросов цен и проверки соединения.',
+  auctionCheckConnection: 'Проверить соединение',
+  auctionChecking: 'Проверка…',
+  auctionConnectionOk: 'Соединение установлено',
   auctionDocsLink: 'Как получить Client ID и Client Secret (eapi.stalcraft.net)',
   auctionClientId: 'Client ID',
   auctionClientSecret: 'Client Secret',
@@ -435,7 +445,7 @@ const ru = {
   auctionClearKeys: 'Удалить ключи',
   auctionKeysEncryptedNote: 'Ключи хранятся в userData в зашифрованном виде через safeStorage.',
   auctionKeysNoneNote:
-    'Ключи не сохранены. Для рабочего режима укажите Client ID и Client Secret.',
+    'Ключи не сохранены. Они нужны только для источника «Мои ключи».',
   auctionPlaintextWarning:
     'safeStorage недоступен: ключи хранятся обычным файлом в папке userData приложения.',
   auctionSecurityNote: 'Ключи не попадают в localStorage, экспорт и импорт.',
@@ -445,12 +455,18 @@ const ru = {
   auctionFromButton: 'С аукциона',
   auctionFillButton: 'Подставить цены аукциона',
   auctionMark: 'аукцион, {time}',
-  auctionErrorNoKeys: 'Укажите ключи в настройках (вкладка «Настройки»).',
+  auctionMarkStale: '(устарело)',
+  auctionErrorNoKeys:
+    'Укажите ключи в настройках или выберите источник «Общий сервер цен» (вкладка «Настройки»).',
   auctionErrorNoInternet: 'Нет подключения к интернету или сервер не отвечает.',
   auctionErrorUnauthorized: 'Ошибка авторизации (401): проверьте Client ID и Client Secret.',
   auctionErrorForbidden:
     'Доступ запрещён (403): приложение не одобрено или ключи не подходят.',
   auctionErrorRateLimited: 'Слишком много запросов (429). Попробуйте позже.',
+  auctionErrorBadRequest:
+    'Сервер цен отклонил запрос (400). Проверьте адрес сервера и выбранный регион.',
+  auctionErrorServerUnavailable:
+    'Сервер цен недоступен. Проверьте подключение к интернету и адрес сервера.',
   auctionErrorDemoToken: 'Не удалось получить демо-токен из документации API.',
   auctionErrorServer: 'Ошибка сервера аукциона. Попробуйте позже.',
   auctionErrorUnknown: 'Не удалось получить цену с аукциона.',
@@ -468,7 +484,7 @@ const ru = {
   profitableProgressAria: 'Прогресс запроса цен аукциона',
   profitableCancelled: 'Расчёт отменён.',
   profitableNoKeys:
-    'Для расчёта нужны ключи аукциона или демо-режим. Откройте настройки аукциона и укажите Client ID и Client Secret (или включите демо-режим).',
+    'Для расчёта выберите «Общий сервер цен», укажите ключи аукциона или включите демо-режим в настройках аукциона.',
   profitableOpenSettings: 'Открыть настройки аукциона',
   profitableOpenHelp: 'Справка по аукциону',
   profitableNoCandidates: 'В этой подкатегории нет крафтящихся предметов.',
@@ -489,6 +505,7 @@ const ru = {
   priceHistoryChartAria: 'График цены за 1 шт. по последним продажам',
   priceHistoryLoading: 'Загрузка графика…',
   priceHistoryNoData: 'Нет данных о продажах на аукционе.',
+  priceHistoryKeysOnly: 'График доступен при использовании своих ключей',
   priceHistoryMin: 'Мин: {value} ₽',
   priceHistoryMedian: 'Медиана: {value} ₽',
   priceHistoryMax: 'Макс: {value} ₽',
@@ -904,8 +921,8 @@ const en: Dictionary = {
   ],
   helpAuctionTitle: 'Auction prices',
   helpAuctionLines: [
-    'Auction prices require Client ID and Client Secret (how to get them is described in README and via the link in Settings).',
-    'Without keys, demo mode with test prices is available.',
+    'In Settings choose the price source: “Shared price server” (no keys needed, server address is editable) or “My keys” (Client ID and Client Secret from your eapi.stalcraft.net account, link in Settings).',
+    'Without keys, demo mode with test prices is available; the price chart works only with “My keys”.',
     '“Fill auction prices” fills only empty prices and does not overwrite manual ones; the “From auction” button in a row updates that resource’s price.',
   ],
   helpProfitableTitle: 'Profitable crafts',
@@ -913,7 +930,7 @@ const en: Dictionary = {
     'The “Profitable crafts” section calculates unit cost and profit for the selected subcategory (and optionally rank): base resource and finished item prices come from the auction — the median sale price per 1 pc (up to 100 items).',
     'Before running, an approximate number of auction requests is shown; the calculation uses the shared request queue, rate limit and price cache, shows a progress bar and can be stopped with “Cancel”.',
     'Unit cost accounts for output per craft; profit = sale price − unit cost, margin = profit / sale price × 100%. Items without data are skipped with a “without price: N” note; the table sorts by profit or margin, and clicking a row opens the item card.',
-    'Auction keys in Settings or demo mode are required for the calculation.',
+    'The shared price server, auction keys in Settings, or demo mode are required for the calculation; on the shared server requests are sent in batches of 20 items.',
   ],
   helpDataUpdateTitle: 'Data updates',
   helpDataUpdateLines: [
@@ -933,7 +950,17 @@ const en: Dictionary = {
   interfaceHotkeysHint:
     'Shortcuts: Ctrl + “=” and Ctrl + “−” change the scale, Ctrl + 0 resets it to 100%. Compact density reduces padding and row height.',
   auctionSectionTitle: 'Auction',
-  auctionIntro: 'Prices come from the official STALZONE (EXBO) auction API.',
+  auctionIntro: 'Prices come from the official STALZONE (EXBO) auction API or the shared price server.',
+  auctionPriceSource: 'Price source',
+  auctionSourceKeys: 'My keys',
+  auctionSourceServer: 'Shared price server',
+  auctionSourceHint:
+    'The shared price server needs no keys; keys and demo mode are only used with “My keys”.',
+  auctionServerUrl: 'Server address',
+  auctionServerUrlHint: 'Used for price requests and connection checks.',
+  auctionCheckConnection: 'Test connection',
+  auctionChecking: 'Checking…',
+  auctionConnectionOk: 'Connection established',
   auctionDocsLink: 'How to get Client ID and Client Secret (eapi.stalcraft.net)',
   auctionClientId: 'Client ID',
   auctionClientSecret: 'Client Secret',
@@ -957,7 +984,7 @@ const en: Dictionary = {
   auctionClearKeys: 'Delete keys',
   auctionKeysEncryptedNote: 'Keys are stored encrypted in userData via safeStorage.',
   auctionKeysNoneNote:
-    'No keys saved. Enter Client ID and Client Secret for production mode.',
+    'No keys saved. They are only needed for the “My keys” source.',
   auctionPlaintextWarning:
     'safeStorage is unavailable: keys are stored as a plain file in the app userData folder.',
   auctionSecurityNote: 'Keys are never stored in localStorage, exports or imports.',
@@ -967,12 +994,18 @@ const en: Dictionary = {
   auctionFromButton: 'From auction',
   auctionFillButton: 'Fill auction prices',
   auctionMark: 'auction, {time}',
-  auctionErrorNoKeys: 'Enter keys in Settings (Settings tab).',
+  auctionMarkStale: '(stale)',
+  auctionErrorNoKeys:
+    'Enter keys in Settings or choose “Shared price server” (Settings tab).',
   auctionErrorNoInternet: 'No internet connection or the server is not responding.',
   auctionErrorUnauthorized: 'Authorization failed (401): check Client ID and Client Secret.',
   auctionErrorForbidden:
     'Access denied (403): the app is not approved or the keys are invalid.',
   auctionErrorRateLimited: 'Too many requests (429). Try again later.',
+  auctionErrorBadRequest:
+    'The price server rejected the request (400). Check the server address and selected region.',
+  auctionErrorServerUnavailable:
+    'The price server is unavailable. Check your internet connection and the server address.',
   auctionErrorDemoToken: 'Could not get the demo token from the API documentation.',
   auctionErrorServer: 'Auction server error. Try again later.',
   auctionErrorUnknown: 'Could not get the auction price.',
@@ -990,7 +1023,7 @@ const en: Dictionary = {
   profitableProgressAria: 'Auction price request progress',
   profitableCancelled: 'Calculation cancelled.',
   profitableNoKeys:
-    'Auction keys or demo mode are required for the calculation. Open the auction settings and enter Client ID and Client Secret (or enable demo mode).',
+    'Choose “Shared price server”, enter auction keys, or enable demo mode in the auction settings for the calculation.',
   profitableOpenSettings: 'Open auction settings',
   profitableOpenHelp: 'Auction help',
   profitableNoCandidates: 'There are no craftable items in this subcategory.',
@@ -1011,6 +1044,7 @@ const en: Dictionary = {
   priceHistoryChartAria: 'Price per unit chart for recent sales',
   priceHistoryLoading: 'Loading chart…',
   priceHistoryNoData: 'No auction sales data.',
+  priceHistoryKeysOnly: 'The chart is available when using your own keys',
   priceHistoryMin: 'Min: {value} ₽',
   priceHistoryMedian: 'Median: {value} ₽',
   priceHistoryMax: 'Max: {value} ₽',

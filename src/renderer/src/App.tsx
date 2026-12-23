@@ -171,9 +171,17 @@ function cloneAuctionMarksRecord(
 ): Record<string, AuctionMark> {
   const result: Record<string, AuctionMark> = {}
   for (const [itemId, mark] of Object.entries(marks)) {
-    result[itemId] = { price: mark.price, at: mark.at }
+    const cloned: AuctionMark = { price: mark.price, at: mark.at }
+    if (mark.stale === true) cloned.stale = true
+    result[itemId] = cloned
   }
   return result
+}
+
+function toAuctionMark(price: AuctionPriceSuccess): AuctionMark {
+  const mark: AuctionMark = { price: price.price, at: price.fetchedAt }
+  if (price.stale === true) mark.stale = true
+  return mark
 }
 
 function cloneSavedCalculationsSnapshot(list: SavedCalculation[]): SavedCalculation[] {
@@ -263,7 +271,7 @@ function sanitizeAuctionMarks(raw: unknown): Record<string, AuctionMark> {
         : 0
     const at = typeof mark.at === 'number' && Number.isFinite(mark.at) ? mark.at : 0
     if (price <= 0 || at <= 0) continue
-    result[itemId] = { price, at }
+    result[itemId] = mark.stale === true ? { price, at, stale: true } : { price, at }
   }
   return result
 }
@@ -1119,7 +1127,7 @@ function App(): React.JSX.Element {
     setAuctionMarks((current) => {
       const nextCard = { ...(current.calculators[selectedId] || {}) }
       for (const price of applied) {
-        nextCard[price.itemId] = { price: price.price, at: price.fetchedAt }
+        nextCard[price.itemId] = toAuctionMark(price)
       }
       return {
         ...current,
@@ -1235,7 +1243,7 @@ function App(): React.JSX.Element {
     setAuctionMarks((current) => {
       const nextCart = { ...current.cart }
       for (const price of applied) {
-        nextCart[price.itemId] = { price: price.price, at: price.fetchedAt }
+        nextCart[price.itemId] = toAuctionMark(price)
       }
       return { ...current, cart: nextCart }
     })
